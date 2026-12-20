@@ -1,6 +1,10 @@
 # Plantilla exclusiva del repositorio temporal. Nunca instalar en zona-hidalgo.
 name: Panel temporal
 on:
+  # Arranque único desde el commit verificado. La retirada sigue siendo manual.
+  push:
+    branches: [validacion]
+    paths: ['.github/workflows/temporal.yml']
   workflow_dispatch:
     inputs:
       accion:
@@ -20,42 +24,47 @@ jobs:
       github.repository == 'ZonaHidalgo/zh-validacion' &&
       github.event.repository.private == false &&
       github.ref == 'refs/heads/validacion' &&
-      (inputs.accion == 'retirar' || inputs.accion == 'habilitar')
+      ((github.event_name == 'workflow_dispatch' &&
+        (inputs.accion == 'retirar' || inputs.accion == 'habilitar')) ||
+       (github.event_name == 'push' && github.event.forced == false &&
+        github.event.before == 'e36934c99b5f8eca4c950cd474155e31177c9a2a'))
+    env:
+      ACCION: ${{ github.event_name == 'push' && 'habilitar' || inputs.accion }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
     steps:
       - name: Generar aviso de cierre sin panel ni configuración
-        if: inputs.accion == 'retirar'
+        if: env.ACCION == 'retirar'
         run: |
           mkdir -p salida/admin
           echo '<!doctype html><html lang="es"><meta charset="utf-8"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>Validación cerrada</title><p>La sesión de validación ha terminado.</p></html>' > salida/admin/index.html
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: inputs.accion == 'habilitar'
+        if: env.ACCION == 'habilitar'
         with:
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: inputs.accion == 'habilitar'
+        if: env.ACCION == 'habilitar'
         with:
           repository: ZonaHidalgo/zona-hidalgo
           ref: 70464b300531d4baec91439bc04287e1119f5449
           path: fuente
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: inputs.accion == 'habilitar'
+        if: env.ACCION == 'habilitar'
         with:
           node-version: '24.24.0'
           package-manager-cache: false
       - name: Verificar e instalar la candidata fijada
-        if: inputs.accion == 'habilitar'
+        if: env.ACCION == 'habilitar'
         working-directory: fuente
         run: |
           npm run check:cadena
           npm ci --ignore-scripts --include=dev --include=optional --no-fund --no-audit
           cp ../panel.mjs ./panel.mjs
       - name: Empaquetar solo el acceso y editor
-        if: inputs.accion == 'habilitar'
+        if: env.ACCION == 'habilitar'
         env:
           PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
         run: |
