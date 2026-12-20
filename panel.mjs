@@ -57,7 +57,18 @@ export async function preparar(destino, clave) {
           platform: 'browser',
         });
         assert.equal(compilado.outputFiles.length, 1);
-        const js = compilado.outputFiles[0].text;
+        // El origen es compartido. Separar también el canal del SDK y el verificador
+        // PKCE evita colisiones involuntarias con una futura sesión del sitio definitivo.
+        const claves = ['zh-editor-v1', 'zh-cambio-pendiente', 'zh-aviso-cierre'];
+        let js = compilado.outputFiles[0].text;
+        for (const k of claves) {
+          assert(js.includes(k), 'Revisar las claves del panel fijado');
+          js = js.replaceAll(k, 'zh-temporal-' + k.slice(3));
+        }
+        assert(!claves.some((k) => js.includes(k)));
+        js =
+          `if(self!==top||location.origin+location.pathname!==${JSON.stringify(retorno)})throw Error("Ruta de activación incorrecta");\n` +
+          js;
         assert(js.includes(clave) && js.includes('xqakbslqwrujbiezzvqm.supabase.co'));
         archivos.set(nombre, js);
       } else {
