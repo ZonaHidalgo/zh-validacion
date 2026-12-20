@@ -1,0 +1,41 @@
+name: Verificar panel HTTPS
+on:
+  push:
+    branches: [validacion]
+    paths: ['.github/workflows/comprobar.yml', 'comprobar.mjs']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  navegador:
+    if: >-
+      github.repository == 'ZonaHidalgo/zh-validacion' &&
+      github.event.repository.private == false &&
+      github.ref == 'refs/heads/validacion'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ZonaHidalgo/zona-hidalgo
+          ref: 70464b300531d4baec91439bc04287e1119f5449
+          path: fuente
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - name: Preparar Playwright desde el lockfile verificado
+        working-directory: fuente
+        run: |
+          npm run check:cadena
+          npm ci --ignore-scripts --include=dev --include=optional --no-fund --no-audit
+          cp ../comprobar.mjs .
+      - name: Comparar mantenimiento y comprobar acceso HTTPS sin enviar datos
+        working-directory: fuente
+        run: node comprobar.mjs
