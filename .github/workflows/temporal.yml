@@ -1,0 +1,79 @@
+# Plantilla exclusiva del repositorio temporal. Nunca instalar en zona-hidalgo.
+name: Panel temporal
+on:
+  workflow_dispatch:
+    inputs:
+      accion:
+        type: choice
+        description: Acción autorizada para la sesión del propietario
+        required: true
+        options: [retirar, habilitar]
+
+permissions: {}
+concurrency:
+  group: panel-temporal
+  cancel-in-progress: false
+
+jobs:
+  preparar:
+    if: >-
+      github.repository == 'ZonaHidalgo/zh-validacion' &&
+      github.event.repository.private == false &&
+      github.ref == 'refs/heads/validacion' &&
+      (inputs.accion == 'retirar' || inputs.accion == 'habilitar')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Generar aviso de cierre sin panel ni configuración
+        if: inputs.accion == 'retirar'
+        run: |
+          mkdir -p salida/admin
+          echo '<!doctype html><html lang="es"><meta charset="utf-8"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>Validación cerrada</title><p>La sesión de validación ha terminado.</p></html>' > salida/admin/index.html
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: inputs.accion == 'habilitar'
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: inputs.accion == 'habilitar'
+        with:
+          repository: ZonaHidalgo/zona-hidalgo
+          ref: 70464b300531d4baec91439bc04287e1119f5449
+          path: fuente
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: inputs.accion == 'habilitar'
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - name: Verificar e instalar la candidata fijada
+        if: inputs.accion == 'habilitar'
+        working-directory: fuente
+        run: |
+          npm run check:cadena
+          npm ci --ignore-scripts --include=dev --include=optional --no-fund --no-audit
+          cp ../panel.mjs ./panel.mjs
+      - name: Empaquetar solo el acceso y editor
+        if: inputs.accion == 'habilitar'
+        env:
+          PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          (cd fuente && node panel.mjs)
+          mv fuente/dist salida
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: ./salida
+          retention-days: 1
+  servir:
+    needs: preparar
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: https://zonahidalgo.github.io/zh-validacion/admin/
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
