@@ -5,9 +5,9 @@ on:
     inputs:
       accion:
         type: choice
-        description: Acción autorizada para la sesión del propietario
+        description: Acción autorizada para la sesión temporal
         required: true
-        options: [retirar, habilitar]
+        options: [retirar, validar-qa, habilitar]
 
 permissions: {}
 concurrency:
@@ -16,11 +16,13 @@ concurrency:
 
 jobs:
   preparar:
+    outputs:
+      manifiesto: ${{ steps.integridad.outputs.manifiesto }}
     if: >-
       github.repository == 'ZonaHidalgo/zh-validacion' &&
       github.event.repository.private == false &&
       github.ref == 'refs/heads/validacion' &&
-      (inputs.accion == 'retirar' || inputs.accion == 'habilitar')
+      (inputs.accion == 'retirar' || inputs.accion == 'habilitar' || inputs.accion == 'validar-qa')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -32,35 +34,43 @@ jobs:
           mkdir -p salida/admin
           echo '<!doctype html><html lang="es"><meta charset="utf-8"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>Validación cerrada</title><p>La sesión de validación ha terminado.</p></html>' > salida/admin/index.html
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: inputs.accion == 'habilitar'
+        if: inputs.accion != 'retirar'
         with:
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: inputs.accion == 'habilitar'
+        if: inputs.accion != 'retirar'
         with:
           repository: ZonaHidalgo/zona-hidalgo
           ref: 70464b300531d4baec91439bc04287e1119f5449
           path: fuente
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: inputs.accion == 'habilitar'
+        if: inputs.accion != 'retirar'
         with:
           node-version: '24.24.0'
           package-manager-cache: false
       - name: Verificar e instalar la candidata fijada
-        if: inputs.accion == 'habilitar'
+        if: inputs.accion != 'retirar'
         working-directory: fuente
         run: |
+          git apply --index ../panel-qa.patch
+          test "$(git write-tree)" = "14e9353dc38e2b19170fa0949b25443a72fbb872"
           npm run check:cadena
           npm ci --ignore-scripts --include=dev --include=optional --no-fund --no-audit
           cp ../panel.mjs ./panel.mjs
       - name: Empaquetar solo el acceso y editor
-        if: inputs.accion == 'habilitar'
+        if: inputs.accion != 'retirar'
         env:
+          ZH_QA: ${{ inputs.accion == 'validar-qa' && '1' || '0' }}
           PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
         run: |
           (cd fuente && node panel.mjs)
           mv fuente/dist salida
+      - name: Fijar las huellas de la salida autorizada
+        id: integridad
+        working-directory: salida
+        run: |
+          echo "manifiesto=$(find . -type f -print0 | sort -z | xargs -0 sha256sum | base64 -w0)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: ./salida
@@ -77,3 +87,28 @@ jobs:
       id-token: write
     steps:
       - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  verificar:
+    needs: [preparar, servir]
+    runs-on: ubuntu-latest
+    permissions: {}
+    timeout-minutes: 5
+    steps:
+      - name: Comparar HTTPS con cada archivo de la compilación sin iniciar sesión
+        env:
+          MANIFIESTO: ${{ needs.preparar.outputs.manifiesto }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$MANIFIESTO" | base64 -d > lista
+          test -s lista
+          while read -r huella ruta; do
+            [[ "$ruta" =~ ^\./(admin/index\.html|_astro/[a-zA-Z0-9_.-]+|archivo-OFL\.txt)$ ]]
+            ruta=${ruta#./}
+            if [[ "$ruta" == admin/index.html ]]; then ruta=admin/; fi
+            url="https://zonahidalgo.github.io/zh-validacion/$ruta"
+            for intento in {1..6}; do
+              if curl -fsS --max-time 10 "$url?revision=$GITHUB_SHA" -o recurso && echo "$huella  recurso" | sha256sum -c - --status; then break; fi
+              if [[ "$intento" == 6 ]]; then echo "No coincide $ruta"; exit 1; fi
+              sleep 5
+            done
+          done < lista

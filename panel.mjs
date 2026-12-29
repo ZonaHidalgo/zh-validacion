@@ -23,6 +23,7 @@ export async function preparar(destino, clave) {
           ...process.env,
           ASTRO_TELEMETRY_DISABLED: '1',
           PUBLIC_VISTA_PRIVADA: '',
+          PUBLIC_QA_F6: process.env.ZH_QA === '1' ? '1' : '',
           PUBLIC_SUPABASE_ANON_KEY: '',
           PUBLIC_SUPABASE_PUBLISHABLE_KEY: clave,
         },
@@ -70,17 +71,21 @@ export async function preparar(destino, clave) {
           `if(self!==top||location.origin+location.pathname!==${JSON.stringify(retorno)})throw Error("Ruta de activación incorrecta");\n` +
           js;
         assert(js.includes(clave) && js.includes('xqakbslqwrujbiezzvqm.supabase.co'));
+        assert.equal(js.includes('QA-F6'), process.env.ZH_QA === '1', 'Modo de QA incorrecto');
         archivos.set(nombre, js);
       } else {
         const datos = readFileSync(archivo);
         if (nombre.endsWith('.css')) {
-          assert(nombre.startsWith('_astro/admin.'));
-          for (const m of datos.toString().matchAll(/url\(["']?([^"')]+)["']?\)/g)) incluir(m[1]);
+          if (!nombre.startsWith('_astro/admin.')) {
+            assert(nombre.startsWith('_astro/portada.') && datos.toString().includes('#precarga'));
+          }
+          for (const m of datos.toString().matchAll(/url\(["']?([^"')]+)["']?\)/g)) if (m[1] !== '#oro') incluir(m[1]);
         }
         archivos.set(nombre, datos);
       }
     }
     assert.deepEqual([...recursos].map((r) => r.split('.').at(-1)).sort(), [
+      'css',
       'css',
       'js',
       'webp',
@@ -104,7 +109,7 @@ export async function preparar(destino, clave) {
     for (const d of ['admin', '_astro']) mkdirSync(join(destino, d));
     for (const [nombre, datos] of archivos)
       writeFileSync(join(destino, nombre), datos, { flag: 'wx' });
-    console.log('Artefacto exclusivo del panel, siete archivos. Retorno previsto', retorno);
+    console.log('Artefacto exclusivo del panel, ocho archivos. Retorno previsto', retorno);
   } finally {
     rmSync(sitio, { recursive: true, force: true });
   }

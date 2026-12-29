@@ -1,0 +1,652 @@
+diff --git a/src/admin/acceso.ts b/src/admin/acceso.ts
+index 746c37a9c3cdd867cccc6b07473a8d0fb4cb8ff8..15d34d10b8b57b6c29f36cbd0be3178f553a03de 100644
+--- a/src/admin/acceso.ts
++++ b/src/admin/acceso.ts
+@@ -1,3 +1,5 @@
++import { validarFormulario } from './validar';
++import { conCarga } from '../lib/carga';
+ import {
+   consumirSolicitud,
+   guardarSolicitud,
+@@ -112,13 +114,22 @@ export function portada(
+     );
+   form.onsubmit = async (e) => {
+     e.preventDefault();
++    if (!validarFormulario(form)) return;
+     if (enviarBtn.disabled) return;
++    if (
++      modo === 'cambiar' &&
++      (Array.from(pass.input.value).length < 12 || !pass.input.value.trim())
++    ) {
++      msg.textContent = 'Elige una contraseña de al menos 12 caracteres que no sean solo espacios.';
++      pass.input.focus();
++      return;
++    }
+     const botones = form.querySelectorAll('button');
+     botones.forEach((b) => (b.disabled = true));
+     form.setAttribute('aria-busy', 'true');
+     msg.textContent = 'Un momento…';
+     try {
+-      await enviar(email.input.value.trim(), pass.input.value);
++      await conCarga(enviar(email.input.value.trim(), pass.input.value));
+     } catch (error) {
+       msg.textContent = error instanceof AvisoAcceso ? error.message : fallo;
+     } finally {
+@@ -186,8 +197,10 @@ export async function acceso(root: HTMLElement, abrir: Abrir) {
+   if (!navigator.onLine) avisar();
+   // El verificador PKCE debe estar disponible si el correo abre otra pestaña.
+   let abierta = false;
++  let revision = 0;
+   let alarma: number | undefined;
+   function limpiar() {
++    revision++;
+     abierta = false;
+     clearTimeout(alarma);
+     document.querySelectorAll('dialog').forEach((d) => d.remove());
+@@ -211,14 +224,28 @@ export async function acceso(root: HTMLElement, abrir: Abrir) {
+   }
+
+   async function revisar() {
++    const turno = ++revision;
+     if (!abierta) return;
+     const {
+       data: { session },
++      error,
+     } = await auth.getSession();
++    if (!abierta || turno !== revision) return;
++    if (error) avisar();
+     if (!session || !session.expires_at || session.expires_at * 1000 <= Date.now())
+       return expirar();
+     const permiso = await db.rpc('es_editor');
++    if (!abierta || turno !== revision) return;
+     if (permiso.data === false || [401, 403].includes(permiso.status)) return expirar();
++    if (permiso.error) {
++      avisar();
++      clearTimeout(alarma);
++      alarma = window.setTimeout(
++        revisar,
++        Math.min(30000, Math.max(1000, session.expires_at * 1000 - Date.now())),
++      );
++      return;
++    }
+     programar(session.expires_at);
+   }
+   function programar(caduca?: number) {
+@@ -242,7 +269,7 @@ export async function acceso(root: HTMLElement, abrir: Abrir) {
+     root.replaceChildren(el('p', 'aviso', 'Cerrando sesión…'));
+     let cerrado = false;
+     try {
+-      const { error } = await auth.signOut({ scope: global ? 'global' : 'local' });
++      const { error } = await conCarga(auth.signOut({ scope: global ? 'global' : 'local' }));
+       cerrado = !error;
+     } finally {
+       sessionStorage.removeItem('zh-editor-v1');
+@@ -253,8 +280,13 @@ export async function acceso(root: HTMLElement, abrir: Abrir) {
+     }
+   }
+   async function comprobar() {
+-    const { data, error } = await db.rpc('es_editor');
+-    if (error || !data) {
++    const { data, error, status } = await db.rpc('es_editor');
++    // Una interrupción no demuestra revocación. Tampoco autoriza a abrir el panel.
++    if (error && (!status || status === 429 || status >= 500)) {
++      avisar();
++      throw new AvisoAcceso('Servicio interrumpido. Recupera la conexión y recarga esta pestaña.');
++    }
++    if (error || data !== true) {
+       await auth.signOut({ scope: 'local' });
+       throw Error(fallo);
+     }
+@@ -302,10 +334,30 @@ export async function acceso(root: HTMLElement, abrir: Abrir) {
+             throw new AvisoAcceso('Elige una contraseña distinta de la anterior.');
+           if (error?.code === 'weak_password')
+             throw new AvisoAcceso('Usa una contraseña más segura de al menos 12 caracteres.');
+-          if (error) throw error;
++          if (
++            error?.code === 'reauthentication_needed' ||
++            error?.code === 'session_not_found' ||
++            error?.status === 401 ||
++            error?.code === 'insufficient_aal'
++          )
++            throw new AvisoAcceso(
++              'Vuelve al inicio y solicita un enlace nuevo en este navegador. Verifica el segundo factor.',
++            );
++          if (error?.status === 429)
++            throw new AvisoAcceso('Demasiados intentos. Espera unos minutos.');
++          if (error)
++            throw new AvisoAcceso(
++              'No se confirmó el cambio. Comprueba tu conexión y prueba iniciar sesión antes de repetirlo.',
++            );
+           await salir(true);
+         } else {
+           const { error } = await auth.signInWithPassword({ email, password });
++          if (error?.status === 429)
++            throw new AvisoAcceso('Demasiados intentos. Espera unos minutos.');
++          if (error && (!error.status || error.status >= 500))
++            throw new AvisoAcceso(
++              'No hay conexión con el servicio de acceso. Inténtalo más tarde.',
++            );
+           if (error) throw error;
+           sessionStorage.removeItem(cambioPendiente);
+           await segundoPaso(root, db, entrar, () => salir());
+@@ -368,7 +420,7 @@ export async function acceso(root: HTMLElement, abrir: Abrir) {
+           ? 'Se cerró el acceso en esta pestaña. No pudimos confirmar el cierre en el servidor. Contacta al responsable si sospechas de otra sesión.'
+           : '',
+       );
+-  } catch {
+-    mostrar('entrar', retorno ? enlaceInvalido : fallo);
++  } catch (e) {
++    mostrar('entrar', e instanceof AvisoAcceso ? e.message : retorno ? enlaceInvalido : fallo);
+   }
+ }
+diff --git a/src/admin/cartelera.ts b/src/admin/cartelera.ts
+index 1d6b19ed2d57c9b5741033022c390b240b540437..1a75d9a6b9353bab3392d4d3ace5bf4ca37d044f 100644
+--- a/src/admin/cartelera.ts
++++ b/src/admin/cartelera.ts
+@@ -1,3 +1,5 @@
++import { validarFormulario } from './validar';
++import { conCarga } from '../lib/carga';
+ import { Plus, Pencil, Trash2, ArrowLeft } from 'lucide';
+ import { el, boton, campo, aviso } from './dom';
+ import { videoId, videoUrl, fechaTexto } from './coberturas';
+@@ -92,14 +94,7 @@ export function gestionar(
+       if (accion === 'borrar') {
+         if (!prev || !confirm('¿Eliminar este elemento?')) return;
+       } else {
+-        for (const { input } of [nombre, lugar])
+-          input.setCustomValidity(
+-            input.value.trim() && !/[<>]/.test(input.value) ? '' : 'Escribe texto sin etiquetas.',
+-          );
+-        video.input.setCustomValidity(
+-          videoId(video.input.value) ? '' : 'Usa un enlace HTTPS a un video de YouTube.',
+-        );
+-        if (!form.reportValidity()) return;
++        if (!validarFormulario(form)) return;
+         if (
+           prev?.publicado &&
+           accion === 'borrador' &&
+@@ -110,9 +105,9 @@ export function gestionar(
+       pendiente(true);
+       msg.textContent = 'Guardando…';
+       try {
+-        if (accion === 'borrar' && prev) await db.quitar(prev);
++        if (accion === 'borrar' && prev) await conCarga(db.quitar(prev));
+         else
+-          await db.guardar(
++          await conCarga(db.guardar(
+             {
+               tipo,
+               titulo: nombre.input.value.trim(),
+@@ -122,7 +117,7 @@ export function gestionar(
+               publicado: accion === 'publicar',
+             },
+             prev,
+-          );
++          ));
+         volver(
+           accion === 'borrar'
+             ? 'Elemento eliminado.'
+@@ -164,7 +159,7 @@ export function gestionar(
+     );
+     nombre.input.focus();
+   }
+-  db.listar(tipo)
++  conCarga(db.listar(tipo))
+     .then((rows) => {
+       estado.textContent = mensaje;
+       const barra = el('div', 'barra cab');
+diff --git a/src/admin/dom.ts b/src/admin/dom.ts
+index cfc6baba4ca970095a94bf5e212aaf34e44ff23f..8d3a55cd18f1d1c89c8931418d76ccc9411c1143 100644
+--- a/src/admin/dom.ts
++++ b/src/admin/dom.ts
+@@ -21,6 +21,7 @@ export function campo(label: string, type: string, name: string, value = '', max
+   const c = el('label', 'campo', label);
+   const input = el('input');
+   Object.assign(input, { name, type, value, required: true, maxLength: max });
++  input.addEventListener('input', () => input.setCustomValidity(''));
+   c.append(input);
+   return { c, input };
+ }
+diff --git a/src/admin/editor.ts b/src/admin/editor.ts
+index 968ffae90d5a3c32a9bdf7e199310a8c07e8b281..47c8e78e53065e80d6663309911e8ba123d692b4 100644
+--- a/src/admin/editor.ts
++++ b/src/admin/editor.ts
+@@ -1,3 +1,5 @@
++import { validarFormulario, errorQA } from './validar';
++import { conCarga } from '../lib/carga';
+ import { ArrowLeft, Check, Eye, ImagePlus, Link, Save, Trash2, X } from 'lucide';
+ import { aviso, boton, campo, el } from './dom';
+ import { ErrorEditorial, fechaTexto, imagen, videoId, videoUrl, type Archivo } from './coberturas';
+@@ -140,7 +142,7 @@ export function editor(
+           return;
+         bloquear(true);
+         try {
+-          await db.eliminar(registro);
++          await conCarga(db.eliminar(registro));
+           volver('Cobertura eliminada.');
+         } catch (e) {
+           fallo(e);
+@@ -178,7 +180,7 @@ export function editor(
+       for (const f of files) {
+         avisos.textContent =
+           'Optimizando foto ' + (nuevas.length + 1) + ' de ' + files.length + '…';
+-        nuevas.push(await optimizar(f));
++        nuevas.push(await conCarga(optimizar(f)));
+       }
+       fotos.push(...nuevas);
+       verFotos();
+@@ -191,16 +193,14 @@ export function editor(
+   };
+   async function procesar(modo: 'vista' | 'borrador' | 'publicar') {
+     const id = videoId(video.input.value);
+-    video.input.setCustomValidity(id ? '' : 'Escribe el enlace HTTPS de un video de YouTube.');
+-    for (const c of [titulo.input, lugar.input, area])
+-      c.setCustomValidity(
+-        /[<>]/.test(c.value)
+-          ? 'Escribe texto sin etiquetas HTML.'
+-          : c.value.trim()
+-            ? ''
+-            : 'Completa este campo.',
+-      );
+-    if (!form.reportValidity() || !id) return;
++    if (!validarFormulario(form) || !id) return;
++    if (import.meta.env.PUBLIC_QA_F6 === '1' && modo !== 'vista') {
++      const problema = errorQA(titulo.input.value.trim(), modo === 'publicar', fotos.length);
++      if (problema) {
++        error.textContent = problema;
++        return;
++      }
++    }
+     const ficha: Ficha = {
+       titulo: titulo.input.value.trim(),
+       lugar: lugar.input.value.trim(),
+@@ -220,10 +220,10 @@ export function editor(
+     bloquear(true);
+     error.textContent = 'Guardando…';
+     try {
+-      await db.guardar(ficha, registro, (pct) => {
++      await conCarga(db.guardar(ficha, registro, (pct) => {
+         error.textContent =
+           pct < 100 ? 'Enviando cobertura · ' + pct + ' %' : 'Verificando fotos y guardando…';
+-      });
++      }));
+       volver(ficha.publicado ? 'Cobertura publicada.' : 'Borrador guardado.');
+     } catch (e) {
+       fallo(e);
+diff --git a/src/admin/panel.ts b/src/admin/panel.ts
+index 566758443182f9e69c1727b03ac1e9964d036c9f..b539cce62bcf2c9f3c3ea1798a6d7895e1a7ae61 100644
+--- a/src/admin/panel.ts
++++ b/src/admin/panel.ts
+@@ -1,3 +1,4 @@
++import { conCarga } from '../lib/carga';
+ import type { Cliente } from './cliente';
+ import { seguridad } from './seguridad';
+ import { gestionar, type Cartelera } from './cartelera';
+@@ -254,7 +255,7 @@ export function panel(
+       return;
+     }
+     if (i === 8) {
+-      void seguridad(zona, cliente);
++      void conCarga(seguridad(zona, cliente));
+       return;
+     }
+     if (i > 1) {
+@@ -289,7 +290,7 @@ export function panel(
+     estado.textContent = 'Consultando coberturas…';
+     zona.append(estado);
+     try {
+-      const rows = await db.listar();
++      const rows = await conCarga(db.listar());
+       if (t !== turno) return;
+       estado.textContent = mensaje;
+       if (i === 0) {
+diff --git a/src/admin/perfiles.ts b/src/admin/perfiles.ts
+index 1ca3c8bd90ea2e63a36670d635f037d6c0330861..318e1a3fb22012493e23549af7b6fb36000964ee 100644
+--- a/src/admin/perfiles.ts
++++ b/src/admin/perfiles.ts
+@@ -1,3 +1,5 @@
++import { validarFormulario } from './validar';
++import { conCarga } from '../lib/carga';
+ import { Plus, Pencil, ArrowLeft, Trash2, ImagePlus } from 'lucide';
+ import { campo, el, boton, aviso } from './dom';
+ import { ErrorEditorial, imagen } from './coberturas';
+@@ -63,6 +65,7 @@ function cambiarContacto(
+   const enviar = el('button', 'primario', 'Guardar contacto');
+   form.onsubmit = async (e) => {
+     e.preventDefault();
++    if (!validarFormulario(form)) return;
+     if (enviar.disabled) return;
+     const cambios = {} as Contacto;
+     for (const { k, input, tel, opcional } of campos) {
+@@ -90,7 +93,7 @@ function cambiarContacto(
+     busy(true);
+     estado.textContent = 'Guardando…';
+     try {
+-      await db.cambiar(cambios, actual.version);
++      await conCarga(db.cambiar(cambios, actual.version));
+       volver('Contacto actualizado.');
+     } catch {
+       busy(false);
+@@ -129,12 +132,12 @@ export async function gestionarPerfiles(
+   zona.append(cont);
+   try {
+     if (clase === 'contacto') {
+-      const c = await db.contacto();
++      const c = await conCarga(db.contacto());
+       if (cont.isConnected) cambiarContacto(zona, db, c, msg, volver);
+       return;
+     }
+     const [titulo, alta, label] = nombres[clase];
+-    const filas = await db.listar(clase);
++    const filas = await conCarga(db.listar(clase));
+     if (!cont.isConnected) return;
+     zona.prepend(el('h1', '', titulo));
+     estado.textContent = msg;
+@@ -250,7 +253,7 @@ export async function gestionarPerfiles(
+         busy(true);
+         archivo.textContent = 'Optimizando…';
+         try {
+-          foto = await optimizar(f);
++          foto = await conCarga(optimizar(f));
+           form.dataset.cambios = 'si';
+           pintar();
+         } catch (e) {
+@@ -280,7 +283,7 @@ export async function gestionarPerfiles(
+           )
+             return;
+         } else {
+-          if (!form.reportValidity()) return;
++          if (!validarFormulario(form)) return;
+           if (!f.nombre || !f.descripcion || /[<>]/.test(f.nombre + f.descripcion)) {
+             av.textContent = 'Escribe el nombre y el texto sin etiquetas HTML.';
+             return;
+@@ -317,8 +320,8 @@ export async function gestionarPerfiles(
+         busy(true);
+         av.textContent = 'Guardando…';
+         try {
+-          if (accion === 'borrar' && r) await db.quitar(r);
+-          else await db.guardar(f, r);
++          if (accion === 'borrar' && r) await conCarga(db.quitar(r));
++          else await conCarga(db.guardar(f, r));
+           volver(
+             accion === 'borrar'
+               ? 'Ficha eliminada.'
+@@ -356,7 +359,7 @@ export async function gestionarPerfiles(
+         busy(true);
+         archivo.textContent = 'Abriendo imagen…';
+         try {
+-          foto = await db.foto(r);
++          foto = await conCarga(db.foto(r));
+           busy(false);
+         } catch {
+           busy(false);
+diff --git a/src/admin/seguridad.ts b/src/admin/seguridad.ts
+index 85c381984d2248a78e7fe23bc31ab35ab34eb9b7..63c5ad10c8de8bf72e337a78d43122029155292e 100644
+--- a/src/admin/seguridad.ts
++++ b/src/admin/seguridad.ts
+@@ -1,3 +1,5 @@
++import { validarFormulario } from './validar';
++import { conCarga } from '../lib/carga';
+ import type { Cliente } from './cliente';
+ import { el, boton, aviso, campo, marca } from './dom';
+
+@@ -19,6 +21,7 @@ function codigo(
+   form.append(c, enviar, volver, estado);
+   form.onsubmit = async (e) => {
+     e.preventDefault();
++    if (!validarFormulario(form)) return;
+     if (enviar.disabled) return;
+     enviar.disabled = volver.disabled = true;
+     form.setAttribute('aria-busy', 'true');
+@@ -26,7 +29,7 @@ function codigo(
+     const pin = input.value;
+     input.value = '';
+     try {
+-      await validar(pin);
++      await conCarga(validar(pin));
+     } catch {
+       estado.textContent =
+         'No pudimos verificar el acceso. Revisa la conexión y prueba el siguiente código de la aplicación.';
+@@ -235,11 +238,11 @@ export async function seguridad(
+     async () => {
+       activar.disabled = true;
+       msg.textContent = 'Preparando el código…';
+-      const { error, data } = await mfa.enroll({
++      const { error, data } = await conCarga(mfa.enroll({
+         factorType: 'totp',
+         issuer: 'Zona Hidalgo Radio · ' + nombreAlta,
+         friendlyName: nombreAlta,
+-      });
++      }));
+       if (error) {
+         activar.disabled = false;
+         msg.textContent =
+diff --git a/src/admin/validar.ts b/src/admin/validar.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..fef47c7af2d51b795ee1622c2f3f5c2e8a2752aa
+--- /dev/null
++++ b/src/admin/validar.ts
+@@ -0,0 +1,58 @@
++import { videoId } from './coberturas';
++
++export function errorCampo(nombre: string, valor: string, max: number, tipo: string) {
++  if (nombre === 'password' || tipo === 'password') return '';
++  const v = valor.trim();
++  if (!v) return 'Completa este campo.';
++  if (max > 0 && valor.length > max) return 'Usa como máximo ' + max + ' caracteres.';
++  if (
++    /[<>]|[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/.test(valor) ||
++    (tipo !== 'textarea' && /[\r\n\t]/.test(valor))
++  )
++    return 'Escribe texto sin etiquetas ni caracteres de control.';
++  if (nombre === 'codigo' && !/^[0-9]{6}$/.test(valor))
++    return 'Escribe los seis dígitos del autenticador.';
++  if (tipo === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@.]+$/.test(v))
++    return 'Escribe un correo completo, incluido el dominio.';
++  if (nombre === 'video' && !videoId(valor)) return 'Usa un enlace HTTPS a un video de YouTube.';
++  if (tipo === 'time' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(valor))
++    return 'Usa horas y minutos, sin segundos.';
++  if (tipo === 'datetime-local' || tipo === 'date') {
++    const fecha = v.slice(0, 10);
++    const instante = Date.parse(fecha + 'T00:00:00Z');
++    if (
++      !Number.isFinite(instante) ||
++      new Date(instante).toISOString().slice(0, 10) !== fecha ||
++      fecha < (tipo === 'date' ? '1900-01-01' : '2000-01-01') ||
++      fecha > '2100-12-31'
++    )
++      return tipo === 'date'
++        ? 'Usa una fecha válida entre 1900 y 2100.'
++        : 'Usa una fecha válida entre 2000 y 2100.';
++    if (tipo === 'datetime-local' && !/^T([01]\d|2[0-3]):[0-5]\d$/.test(v.slice(10)))
++      return 'Indica la hora de Ciudad de México, sin segundos.';
++  }
++  return '';
++}
++
++export function validarFormulario(form: HTMLFormElement) {
++  for (const campo of form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
++    'input,textarea',
++  )) {
++    if (campo.disabled || ['checkbox', 'file', 'hidden'].includes(campo.type)) continue;
++    campo.setCustomValidity(
++      !campo.required && !campo.value
++        ? ''
++        : errorCampo(campo.name, campo.value, campo.maxLength, campo.type),
++    );
++  }
++  return form.reportValidity();
++}
++
++export function errorQA(titulo: string, publicado: boolean, fotos: number) {
++  if (publicado) return 'La validación temporal solo admite borradores.';
++  if (titulo !== 'QA-F6') return 'Para esta prueba usa el título exacto QA-F6.';
++  if (fotos !== 2)
++    return 'Para esta prueba añade exactamente dos fotografías y espera a que terminen de procesarse.';
++  return '';
++}
+diff --git a/src/components/Precarga.astro b/src/components/Precarga.astro
+index faeadc6e1f98d81bc56591614609c1183f98ef80..76324fa9eb8c7552ba967eb19d159491e51a2556 100644
+--- a/src/components/Precarga.astro
++++ b/src/components/Precarga.astro
+@@ -1,6 +1,9 @@
+ ---
+ import marca from '../../logo-radio.webp';
+
++interface Props { variante?: 'blanca' | 'negra' }
++const { variante = 'negra' } = Astro.props;
++
+ // Contornos en la cuadrícula de 512 px del original. El último fotograma usa la imagen real.
+ const trazos = [
+   [
+@@ -44,7 +47,7 @@ const trazos = [
+ ];
+ ---
+
+-<div id="precarga" hidden role="status" aria-atomic="true">
++<div id="precarga" data-variante={variante} hidden role="status" aria-atomic="true">
+   <div class="disco-carga" aria-hidden="true">
+     <div class="surco"></div>
+     <svg viewBox="0 0 512 512" fill="none" stroke="url(#oro)" stroke-linejoin="round">
+@@ -56,8 +59,8 @@ const trazos = [
+           <stop offset="1" stop-color="#ffb332" />
+         </linearGradient>
+       </defs>
+-      {trazos.map((grupo, i) => (
+-        <g style={`--inicio:${i * 250}ms`}>
++      {trazos.map((grupo) => (
++        <g>
+           {grupo.map((d) => <path d={d} pathLength="1" />)}
+         </g>
+       ))}
+@@ -69,7 +72,7 @@ const trazos = [
+   </div>
+ </div>
+
+-<script is:inline>
++{variante === 'negra' && <script is:inline>
+   (() => {
+     const panel = document.getElementById('precarga');
+     const logo = panel.querySelector('img');
+@@ -114,7 +117,7 @@ const trazos = [
+       img.addEventListener('error', listo, opciones);
+     }
+   })();
+-</script>
++</script>}
+
+ <style>
+   #precarga:not([hidden]) {
+@@ -131,6 +134,18 @@ const trazos = [
+     color: #ffe2a2;
+     transition: opacity 280ms ease;
+   }
++  #precarga[data-variante="blanca"]:not([hidden]) {
++    z-index: 1000;
++    background: radial-gradient(ellipse, #fff6e5, white 65%);
++    color: #793e0a;
++  }
++  [data-variante="blanca"] svg { stroke: #ac6609; filter: drop-shadow(0 0 3px #ffba3a); }
++  [data-variante="blanca"] .surco { border-color: #ae670550; }
++  g:nth-of-type(2) { --inicio: 250ms; }
++  g:nth-of-type(3) { --inicio: 500ms; }
++  g:nth-of-type(4) { --inicio: 750ms; }
++  g:nth-of-type(5) { --inicio: 1000ms; }
++  g:nth-of-type(6) { --inicio: 1250ms; }
+   .saliendo {
+     opacity: 0;
+     pointer-events: none;
+@@ -221,7 +236,7 @@ const trazos = [
+     path {
+       stroke-dasharray: 1;
+       stroke-dashoffset: 1;
+-      animation: dibujar 4.8s ease-in-out var(--inicio) infinite;
++      animation: dibujar 4.8s ease-in-out var(--inicio, 0ms) infinite;
+     }
+     svg {
+       animation: contorno 4.8s ease infinite;
+diff --git a/src/lib/carga.ts b/src/lib/carga.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..b65f349967e70c8d2d0e9b000d423ccdd5e3c48e
+--- /dev/null
++++ b/src/lib/carga.ts
+@@ -0,0 +1,47 @@
++// Un único indicador para operaciones solapadas. Nunca prolonga la promesa.
++const pendientes = new Set<symbol>();
++let terminar: () => void;
++let mostrar = 0;
++let ocultar = 0;
++let limite = 0;
++
++export async function conCarga<T>(tarea: PromiseLike<T>): Promise<T> {
++  const capa = document.getElementById('precarga');
++  if (!capa) return tarea;
++  const logo = capa.querySelector('img')!;
++  const revelar = () => capa.classList.add('con-logo');
++  const turno = Symbol();
++  function cerrar() {
++    pendientes.clear();
++    logo.removeEventListener('load', revelar);
++    clearTimeout(mostrar);
++    clearTimeout(limite);
++    window.removeEventListener('pagehide', cerrar);
++    window.removeEventListener('keydown', cerrar);
++    if (!capa || capa.hidden) return;
++    capa.classList.add('saliendo');
++    if (matchMedia('(prefers-reduced-motion: reduce)').matches) capa.hidden = true;
++    else ocultar = window.setTimeout(() => { capa.hidden = true; }, 290);
++  }
++  pendientes.add(turno);
++  if (pendientes.size === 1) {
++    terminar = cerrar;
++    clearTimeout(ocultar);
++    window.addEventListener('pagehide', cerrar);
++    window.addEventListener('keydown', cerrar);
++    const abrir = () => {
++      logo.addEventListener('load', revelar, { once: true });
++      capa.classList.toggle('con-logo', !!logo.naturalWidth);
++      capa.classList.remove('saliendo');
++      capa.hidden = false;
++    };
++    if (capa.hidden) mostrar = window.setTimeout(abrir, 180);
++    else abrir();
++    limite = window.setTimeout(cerrar, 8000);
++  }
++  try {
++    return await tarea;
++  } finally {
++    if (pendientes.delete(turno) && !pendientes.size) terminar();
++  }
++}
+diff --git a/src/pages/admin.astro b/src/pages/admin.astro
+index fdeb4c7629ea02bbd14b30ad55f8c13c90de1c96..48644541068a57b566555b7d46020bcd5aeddcfa 100644
+--- a/src/pages/admin.astro
++++ b/src/pages/admin.astro
+@@ -1,5 +1,6 @@
+ ---
+ import { getImage } from 'astro:assets';
++import Precarga from '../components/Precarga.astro';
+ import plaza from '../assets/portada.jpeg';
+ const fondo = await getImage({ src: plaza, width: 1440, format: 'webp' });
+ import marca from '../../logo-radio.webp';
+@@ -17,9 +18,11 @@ import '../styles/panel.css';
+     <link rel="icon" href={marca.src} />
+   </head>
+   <body>
++    <Precarga variante="blanca" />
+     <img id="marca" alt="Zona Hidalgo Radio" src={marca.src} hidden />
+     <main data-fondo={fondo.src}><p class="aviso">Abriendo el panel…</p><noscript>Activa JavaScript para administrar el sitio.</noscript></main>
+     <script>
++      import { conCarga } from '../lib/carga';
+       import { acceso } from '../admin/acceso';
+       import { archivo } from '../admin/coberturas';
+       import { conectarCartelera } from '../admin/cartelera';
+@@ -27,7 +30,7 @@ import '../styles/panel.css';
+       import { panel } from '../admin/panel';
+       const root = document.querySelector('main')!;
+       root.style.setProperty('--foto','url("'+root.dataset.fondo+'")');
+-      if (self === top) acceso(root,async (db,email,salir)=>panel(root,archivo(db),email,salir,conectarCartelera(db),conectarDirectorio(db),db))
++      if (self === top) conCarga(acceso(root,async (db,email,salir)=>panel(root,archivo(db),email,salir,conectarCartelera(db),conectarDirectorio(db),db)))
+         .catch(()=>root.textContent='No pudimos iniciar el panel. Revisa el acceso al almacenamiento del navegador.');
+     </script>
+   </body>
