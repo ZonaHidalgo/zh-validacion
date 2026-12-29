@@ -23,6 +23,10 @@ const recurso = html.match(/src="(\/zh-validacion\/_astro\/admin\.[\w.-]+\.js)"/
 assert(recurso);
 const js = await obtener(dominio + recurso[1]);
 assert(js.includes('zh-temporal-editor-v1-code-verifier') && !js.includes('zh-editor-v1'));
+for (const texto of ['Usa un enlace HTTPS', 'Usa horas y minutos', 'Demasiados intentos'])
+  assert(js.includes(texto));
+if (process.env.GITHUB_EVENT_NAME === 'push')
+  assert(js.includes('QA-F6') && js.includes('exactamente dos'));
 assert(js.includes(acceso) && /sb_publishable_[\w-]{20,}/.test(js));
 assert(!/sb_secret_[a-zA-Z0-9_-]+|sbp_[\w-]{20,}|eyJ[\w-]+\.eyJ[\w-]+\.|PRIVATE KEY-----|[\w.+-]+@[\w.-]+\.[a-z]{2,}/i.test(html + js));
 console.log('Mantenimiento idéntico, raíz temporal sin portada, HTML y módulo del panel verificados.');
@@ -60,6 +64,36 @@ try {
       document.querySelector('meta[name=referrer]').content === 'no-referrer' &&
       sessionStorage.getItem('zh-editor-v1') === 'control' &&
       localStorage.getItem('zh-editor-v1-code-verifier') === 'control'));
+    // Interceptar antes del envío. El resto de los destinos externos sigue bloqueado.
+    const email = p.locator('input[type=email]');
+    const enviar = p.getByRole('button', { name: 'Enviar enlace' });
+    await email.fill('incompleto');
+    await enviar.click();
+    assert(await email.evaluate(el => !el.validity.valid));
+    let liberar;
+    const pausa = new Promise(resolve => { liberar = resolve; });
+    let solicitudes = 0;
+    await p.route('**/auth/v1/recover**', async ruta => {
+      assert.equal(ruta.request().method(), 'POST');
+      solicitudes++;
+      await pausa;
+      await ruta.fulfill({ json: {}, headers: { 'Access-Control-Allow-Origin': dominio } });
+    });
+    await p.emulateMedia({ reducedMotion: width === 390 ? 'reduce' : 'no-preference' });
+    await email.fill('prueba@example.invalid');
+    await enviar.click();
+    const capa = p.locator('#precarga[data-variante="blanca"]');
+    try {
+      await capa.waitFor({ state: 'visible', timeout: 5000 });
+      assert.equal(solicitudes, 1);
+      assert(await capa.evaluate(el => el.querySelector('img').naturalWidth > 0));
+      const movimiento = await capa.evaluate(el => el.querySelector('path').getAnimations().length);
+      assert(width === 390 ? movimiento === 0 : movimiento > 0);
+    } finally {
+      liberar();
+    }
+    await capa.waitFor({ state: 'hidden', timeout: 4000 });
+    await p.getByText(/Si la cuenta/).waitFor({ timeout: 5000 });
     assert.equal(errores, 0);
     await p.close();
     console.log(width, 'Acceso y recuperación sin envío, desbordamientos ni solicitudes externas.');
