@@ -1,0 +1,95 @@
+name: Muestra estacional
+on:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: panel-temporal
+  cancel-in-progress: false
+jobs:
+  preparar:
+    outputs:
+      manifiesto: ${{ steps.integridad.outputs.manifiesto }}
+    if: >-
+      github.repository == 'ZonaHidalgo/zh-validacion' &&
+      github.event.repository.private == false &&
+      github.ref == 'refs/heads/validacion'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Recuperar exclusivamente el artefacto aprobado de QA
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/ZonaHidalgo/zh-validacion/actions/artifacts/18204012269/zip > panel.zip
+          echo 'ce402618a4630ef6c3901d3aa334c5e5df0339db73442a5863784d3484465720  panel.zip' | sha256sum -c -
+      - name: Comprobar cada archivo contra HTTPS y añadir únicamente la demostración
+        run: |
+          set -euo pipefail
+          mkdir salida
+          unzip -p panel.zip artifact.tar | tar -xf - -C salida
+          cd salida
+          test -s admin/index.html
+          test -z "$(find . -type l)"
+          grep -q 'QA-F6' _astro/admin*.js
+          while read -r ruta; do
+            [[ "$ruta" =~ ^\./(admin/index\.html|_astro/[a-zA-Z0-9_.-]+|archivo-OFL\.txt)$ ]]
+            url=${ruta#./}
+            curl --fail --silent --show-error --max-time 15 "https://zonahidalgo.github.io/zh-validacion/${url%index.html}?control=$GITHUB_SHA" > ../recurso
+            cmp "$ruta" ../recurso
+          done < <(find . -type f)
+          echo 'c96ebc5805b398aed8fae239160700c2a7000a99f1389a1173e0308e7bf4f423  ../Temporadas.html' | sha256sum -c -
+          mkdir temporadas
+          cp ../Temporadas.html temporadas/index.html
+      - name: Fijar las huellas de la salida autorizada
+        id: integridad
+        working-directory: salida
+        run: |
+          echo "manifiesto=$(find . -type f -print0 | sort -z | xargs -0 sha256sum | base64 -w0)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: ./salida
+          retention-days: 1
+  servir:
+    needs: preparar
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: https://zonahidalgo.github.io/zh-validacion/temporadas/
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  verificar:
+    needs: [preparar, servir]
+    runs-on: ubuntu-latest
+    permissions: {}
+    timeout-minutes: 5
+    steps:
+      - name: Comparar HTTPS con cada archivo de la compilación sin iniciar sesión
+        env:
+          MANIFIESTO: ${{ needs.preparar.outputs.manifiesto }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$MANIFIESTO" | base64 -d > lista
+          test -s lista
+          while read -r huella ruta; do
+            [[ "$ruta" =~ ^\./(temporadas/index\.html|admin/index\.html|_astro/[a-zA-Z0-9_.-]+|archivo-OFL\.txt)$ ]]
+            ruta=${ruta#./}
+            ruta=${ruta%index.html}
+            url="https://zonahidalgo.github.io/zh-validacion/$ruta"
+            for intento in {1..6}; do
+              if curl -fsS --max-time 10 "$url?revision=$GITHUB_SHA" -o recurso && echo "$huella  recurso" | sha256sum -c - --status; then break; fi
+              if [[ "$intento" == 6 ]]; then echo "No coincide $ruta"; exit 1; fi
+              sleep 5
+            done
+          done < lista
