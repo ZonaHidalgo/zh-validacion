@@ -1,27 +1,22 @@
 diff --git a/src/admin/acceso.ts b/src/admin/acceso.ts
-index 746c37a9c3cdd867cccc6b07473a8d0fb4cb8ff8..15d34d10b8b57b6c29f36cbd0be3178f553a03de 100644
+index 746c37a9c3cdd867cccc6b07473a8d0fb4cb8ff8..720cddd317a69a8947af3bc5972641b9e6a88379 100644
 --- a/src/admin/acceso.ts
 +++ b/src/admin/acceso.ts
 @@ -1,3 +1,5 @@
-+import { validarFormulario } from './validar';
++import { prepararCampos, validarFormulario } from './validar';
 +import { conCarga } from '../lib/carga';
  import {
    consumirSolicitud,
    guardarSolicitud,
-@@ -112,13 +114,22 @@ export function portada(
+@@ -110,15 +112,17 @@ export function portada(
+         'texto',
+       ),
      );
++  prepararCampos(form);
    form.onsubmit = async (e) => {
      e.preventDefault();
 +    if (!validarFormulario(form)) return;
      if (enviarBtn.disabled) return;
-+    if (
-+      modo === 'cambiar' &&
-+      (Array.from(pass.input.value).length < 12 || !pass.input.value.trim())
-+    ) {
-+      msg.textContent = 'Elige una contraseña de al menos 12 caracteres que no sean solo espacios.';
-+      pass.input.focus();
-+      return;
-+    }
      const botones = form.querySelectorAll('button');
      botones.forEach((b) => (b.disabled = true));
      form.setAttribute('aria-busy', 'true');
@@ -32,7 +27,7 @@ index 746c37a9c3cdd867cccc6b07473a8d0fb4cb8ff8..15d34d10b8b57b6c29f36cbd0be3178f
      } catch (error) {
        msg.textContent = error instanceof AvisoAcceso ? error.message : fallo;
      } finally {
-@@ -186,8 +197,10 @@ export async function acceso(root: HTMLElement, abrir: Abrir) {
+@@ -186,8 +190,10 @@ export async function acceso(root: HTMLElement, abrir: Abrir) {
    if (!navigator.onLine) avisar();
    // El verificador PKCE debe estar disponible si el correo abre otra pestaña.
    let abierta = false;
@@ -43,7 +38,7 @@ index 746c37a9c3cdd867cccc6b07473a8d0fb4cb8ff8..15d34d10b8b57b6c29f36cbd0be3178f
      abierta = false;
      clearTimeout(alarma);
      document.querySelectorAll('dialog').forEach((d) => d.remove());
-@@ -211,14 +224,28 @@ export async function acceso(root: HTMLElement, abrir: Abrir) {
+@@ -211,14 +217,28 @@ export async function acceso(root: HTMLElement, abrir: Abrir) {
    }
 
    async function revisar() {
@@ -72,7 +67,7 @@ index 746c37a9c3cdd867cccc6b07473a8d0fb4cb8ff8..15d34d10b8b57b6c29f36cbd0be3178f
      programar(session.expires_at);
    }
    function programar(caduca?: number) {
-@@ -242,7 +269,7 @@ export async function acceso(root: HTMLElement, abrir: Abrir) {
+@@ -242,7 +262,7 @@ export async function acceso(root: HTMLElement, abrir: Abrir) {
      root.replaceChildren(el('p', 'aviso', 'Cerrando sesión…'));
      let cerrado = false;
      try {
@@ -81,7 +76,7 @@ index 746c37a9c3cdd867cccc6b07473a8d0fb4cb8ff8..15d34d10b8b57b6c29f36cbd0be3178f
        cerrado = !error;
      } finally {
        sessionStorage.removeItem('zh-editor-v1');
-@@ -253,8 +280,13 @@ export async function acceso(root: HTMLElement, abrir: Abrir) {
+@@ -253,8 +273,13 @@ export async function acceso(root: HTMLElement, abrir: Abrir) {
      }
    }
    async function comprobar() {
@@ -97,7 +92,7 @@ index 746c37a9c3cdd867cccc6b07473a8d0fb4cb8ff8..15d34d10b8b57b6c29f36cbd0be3178f
        await auth.signOut({ scope: 'local' });
        throw Error(fallo);
      }
-@@ -302,10 +334,30 @@ export async function acceso(root: HTMLElement, abrir: Abrir) {
+@@ -302,10 +327,30 @@ export async function acceso(root: HTMLElement, abrir: Abrir) {
              throw new AvisoAcceso('Elige una contraseña distinta de la anterior.');
            if (error?.code === 'weak_password')
              throw new AvisoAcceso('Usa una contraseña más segura de al menos 12 caracteres.');
@@ -129,7 +124,7 @@ index 746c37a9c3cdd867cccc6b07473a8d0fb4cb8ff8..15d34d10b8b57b6c29f36cbd0be3178f
            if (error) throw error;
            sessionStorage.removeItem(cambioPendiente);
            await segundoPaso(root, db, entrar, () => salir());
-@@ -368,7 +420,7 @@ export async function acceso(root: HTMLElement, abrir: Abrir) {
+@@ -368,7 +413,7 @@ export async function acceso(root: HTMLElement, abrir: Abrir) {
            ? 'Se cerró el acceso en esta pestaña. No pudimos confirmar el cierre en el servidor. Contacta al responsable si sospechas de otra sesión.'
            : '',
        );
@@ -140,16 +135,76 @@ index 746c37a9c3cdd867cccc6b07473a8d0fb4cb8ff8..15d34d10b8b57b6c29f36cbd0be3178f
    }
  }
 diff --git a/src/admin/cartelera.ts b/src/admin/cartelera.ts
-index 1d6b19ed2d57c9b5741033022c390b240b540437..1a75d9a6b9353bab3392d4d3ace5bf4ca37d044f 100644
+index 1d6b19ed2d57c9b5741033022c390b240b540437..ebb1757bec2f71f248480c34ead24a75d24a23e9 100644
 --- a/src/admin/cartelera.ts
 +++ b/src/admin/cartelera.ts
-@@ -1,3 +1,5 @@
-+import { validarFormulario } from './validar';
+@@ -1,3 +1,12 @@
++import { comprobarQA, mensajeError } from './errores';
++import {
++  eventoVencido,
++  marcar,
++  normalizarCampo,
++  prepararCampos,
++  validarFormulario,
++} from './validar';
 +import { conCarga } from '../lib/carga';
  import { Plus, Pencil, Trash2, ArrowLeft } from 'lucide';
  import { el, boton, campo, aviso } from './dom';
  import { videoId, videoUrl, fechaTexto } from './coberturas';
-@@ -92,14 +94,7 @@ export function gestionar(
+@@ -23,21 +32,25 @@ export function conectarCartelera(db: Cliente): Cartelera {
+       return data;
+     },
+     async guardar(n, prev) {
++      comprobarQA();
+       const { tipo, ...cambios } = n;
+       const op = prev
+         ? tabla().update(cambios).eq('id', prev.id).eq('version', prev.version)
+         : tabla().insert({ tipo, ...cambios });
+-      const { error } = await op.select('id').single();
++      const { data, error } = await op.select('id').single();
+       if (error) throw error;
++      if (!data?.id || (prev && data.id !== prev.id)) throw Error();
+     },
+     async quitar(prev) {
+-      const { error } = await tabla()
++      comprobarQA();
++      const { data, error } = await tabla()
+         .delete()
+         .eq('id', prev.id)
+         .eq('version', prev.version)
+         .select('id')
+         .single();
+       if (error) throw error;
++      if (!data?.id || (prev && data.id !== prev.id)) throw Error();
+     },
+   };
+ }
+@@ -62,6 +75,7 @@ export function gestionar(
+       .contacto()
+       .then((c) => bloque.prepend(el('p', 'muted', 'Canal oficial · ' + c.youtube)))
+       .catch(() => {});
++  let existentes: Entrada[] = [];
+   function editar(prev?: Entrada) {
+     const form = el('form', 'tarjeta datos'),
+       msg = aviso();
+@@ -73,6 +87,16 @@ export function gestionar(
+       'inicio',
+       prev?.inicio?.slice(0, 16),
+     );
++    inicio.input.dataset.falta = 'Indica la fecha y hora de Ciudad de México.';
++    const tiempo = el('p', 'muted');
++    function actualizarHora() {
++      tiempo.textContent =
++        inicio.input.validity.valid && inicio.input.value && eventoVencido(inicio.input.value)
++          ? 'Este evento ya pasó. Puedes conservarlo como borrador. Se oculta de la agenda pública.'
++          : 'El evento deja de aparecer al pasar la hora de inicio.';
++    }
++    inicio.input.addEventListener('input', actualizarHora);
++    actualizarHora();
+     inicio.input.min = '2000-01-01T00:00';
+     inicio.input.max = '2100-12-31T23:59';
+     const video = campo(
+@@ -92,14 +116,25 @@ export function gestionar(
        if (accion === 'borrar') {
          if (!prev || !confirm('¿Eliminar este elemento?')) return;
        } else {
@@ -159,13 +214,30 @@ index 1d6b19ed2d57c9b5741033022c390b240b540437..1a75d9a6b9353bab3392d4d3ace5bf4c
 -          );
 -        video.input.setCustomValidity(
 -          videoId(video.input.value) ? '' : 'Usa un enlace HTTPS a un video de YouTube.',
--        );
--        if (!form.reportValidity()) return;
 +        if (!validarFormulario(form)) return;
++        const repetido = existentes.some(
++          (r) =>
++            r.id !== prev?.id &&
++            (esVideo
++              ? r.video === videoId(video.input.value)
++              : r.inicio?.slice(0, 16) === inicio.input.value &&
++                r.titulo.toLowerCase() ===
++                  normalizarCampo('titulo', nombre.input.value).toLowerCase() &&
++                r.lugar?.toLowerCase() ===
++                  normalizarCampo('lugar', lugar.input.value).toLowerCase()),
+         );
+-        if (!form.reportValidity()) return;
++        if (repetido)
++          return marcar(
++            esVideo ? video.input : nombre.input,
++            esVideo
++              ? 'Este video ya está registrado.'
++              : 'Ya existe este evento en ese lugar y horario.',
++          );
          if (
            prev?.publicado &&
            accion === 'borrador' &&
-@@ -110,9 +105,9 @@ export function gestionar(
+@@ -110,42 +145,38 @@ export function gestionar(
        pendiente(true);
        msg.textContent = 'Guardando…';
        try {
@@ -173,28 +245,228 @@ index 1d6b19ed2d57c9b5741033022c390b240b540437..1a75d9a6b9353bab3392d4d3ace5bf4c
 +        if (accion === 'borrar' && prev) await conCarga(db.quitar(prev));
          else
 -          await db.guardar(
-+          await conCarga(db.guardar(
-             {
-               tipo,
-               titulo: nombre.input.value.trim(),
-@@ -122,7 +117,7 @@ export function gestionar(
-               publicado: accion === 'publicar',
-             },
-             prev,
--          );
-+          ));
+-            {
+-              tipo,
+-              titulo: nombre.input.value.trim(),
+-              video: esVideo ? videoId(video.input.value) : null,
+-              lugar: esVideo ? null : lugar.input.value.trim(),
+-              inicio: esVideo ? null : inicio.input.value,
+-              publicado: accion === 'publicar',
+-            },
+-            prev,
++          await conCarga(
++            db.guardar(
++              {
++                tipo,
++                titulo: normalizarCampo('titulo', nombre.input.value),
++                video: esVideo ? videoId(video.input.value) : null,
++                lugar: esVideo ? null : normalizarCampo('lugar', lugar.input.value),
++                inicio: esVideo ? null : inicio.input.value,
++                publicado: accion === 'publicar',
++              },
++              prev,
++            ),
+           );
          volver(
            accion === 'borrar'
              ? 'Elemento eliminado.'
-@@ -164,7 +159,7 @@ export function gestionar(
+             : accion === 'borrador'
+               ? 'Borrador guardado.'
+-              : 'Cambios publicados.',
++              : !esVideo && eventoVencido(inicio.input.value)
++                ? 'Evento guardado. Ya pasó y no aparece en la agenda pública.'
++                : 'Cambios publicados.',
+         );
+-      } catch {
++      } catch (error) {
+         pendiente(false);
+-        msg.textContent =
+-          'No se guardó el cambio. Comprueba la conexión y revisa si existe otra ficha igual o una versión más reciente.';
++        msg.textContent = mensajeError(error);
+       }
+     }
+-    form.oninput = () => (form.dataset.cambios = 'si');
+-    form.onsubmit = (e) => e.preventDefault();
+     form.append(nombre.c);
+     if (esVideo) form.append(video.c);
+-    else
+-      form.append(
+-        inicio.c,
+-        lugar.c,
+-        el('p', 'muted', 'El evento deja de aparecer al pasar la hora de inicio.'),
+-      );
++    else form.append(inicio.c, lugar.c, tiempo);
+     if (prev) acciones.append(boton('Eliminar', () => enviar('borrar'), Trash2, 'texto peligro'));
+     acciones.append(
+       boton(prev?.publicado ? 'Pasar a borrador' : 'Guardar borrador', () => enviar('borrador')),
+@@ -157,6 +188,7 @@ export function gestionar(
+       ),
+     );
+     form.append(acciones, msg);
++    prepararCampos(form, () => '');
+     zona.replaceChildren(
+       boton('Volver', () => volver(), ArrowLeft, 'texto'),
+       titulo,
+@@ -164,8 +196,9 @@ export function gestionar(
      );
      nombre.input.focus();
    }
 -  db.listar(tipo)
 +  conCarga(db.listar(tipo))
      .then((rows) => {
++      existentes = rows;
        estado.textContent = mensaje;
        const barra = el('div', 'barra cab');
+       barra.append(el('strong', '', rows.length + ' de ' + cantidad + ' espacios'));
+diff --git a/src/admin/coberturas.ts b/src/admin/coberturas.ts
+index 53910689f66b090ecdf068b4c8b20c343d8dc0b6..caccdaf7c0a2203d587d516c015b027255b0710b 100644
+--- a/src/admin/coberturas.ts
++++ b/src/admin/coberturas.ts
+@@ -1,3 +1,4 @@
++import { ErrorEditorial, mensajeError } from './errores';
+ import { fotoEditor } from '../lib/webp';
+ import { clave } from '../lib/llaves-publicas';
+ import type { Ficha, Registro, Resumen } from './tipos';
+@@ -6,6 +7,7 @@ import type { Cliente } from './cliente';
+ export const videoUrl = (id: string) => 'https://www.youtube.com/watch?v=' + encodeURIComponent(id);
+ export function videoId(raw: string) {
+   try {
++    raw = raw.trim();
+     if (raw.length > 2048 || !/^https:\/\//i.test(raw) || /[\s\\<>]/.test(raw)) return null;
+     const url = new URL(raw);
+     if (url.pathname !== '/watch' && url.searchParams.has('v')) return null;
+@@ -13,7 +15,9 @@ export function videoId(raw: string) {
+     if (url.searchParams.getAll('v').length > 1) return null;
+     const { hostname: host, pathname: path } = url;
+     let id: string | null = null;
+-    if (host === 'youtu.be') id = path.slice(1);
++    if (host === 'youtu.be') id = path.slice(1).replace(/\/$/, '');
++    if (['youtube-nocookie.com', 'www.youtube-nocookie.com'].includes(host))
++      id = path.match(/^\/embed\/([\w-]{11})\/?$/)?.[1] ?? null;
+     if (['www.youtube.com', 'youtube.com', 'm.youtube.com'].includes(host))
+       id =
+         path === '/watch'
+@@ -45,7 +49,7 @@ const medios = 'https://xqakbslqwrujbiezzvqm.supabase.co/functions/v1/medios';
+ export function rutaFoto(r: Resumen, n: number) {
+   return medios + '?id=' + encodeURIComponent(r.id) + '&foto=' + n + '&v=' + r.version;
+ }
+-export class ErrorEditorial extends Error {}
++export { ErrorEditorial, mensajeRechazo } from './errores';
+ export function archivo(db: Cliente): Archivo {
+   const tabla = () => db.from('coberturas');
+   async function sesion() {
+@@ -82,24 +86,16 @@ export function archivo(db: Cliente): Archivo {
+       xhr.onload = () => {
+         if (xhr.status >= 500 || xhr.status === 429)
+           window.dispatchEvent(new Event('zh-interrupcion'));
+-        if (xhr.status === 200 && xhr.response?.registro) {
++        if (
++          xhr.status === 200 &&
++          typeof xhr.response?.registro?.id === 'string' &&
++          (!original || xhr.response.registro.id === original.id)
++        ) {
+           resolve(xhr.response.registro);
+           return;
+         }
+-        if ([401, 403].includes(xhr.status)) window.dispatchEvent(new Event('zh-caducada'));
+-        const mensajes: Record<number, string> = {
+-          409: 'Esta cobertura ya existe o cambió en otra pestaña. Revisa la lista antes de guardar.',
+-          400: 'Revisa los campos y los espacios disponibles.',
+-          422: 'No pudimos validar las fotos. Prueba con otra imagen.',
+-          413: 'Las fotos superan el tamaño permitido.',
+-          429: 'Hay demasiadas solicitudes. Intenta de nuevo en unos minutos.',
+-        };
+-        reject(
+-          new ErrorEditorial(
+-            mensajes[xhr.status] ??
+-              'No se pudo confirmar el cambio. Revisa la lista y la conexión.',
+-          ),
+-        );
++        if (xhr.status === 401) window.dispatchEvent(new Event('zh-caducada'));
++        reject(new ErrorEditorial(mensajeError(xhr.response, xhr.status)));
+       };
+       const conservar = Boolean(
+         original?.foto1 &&
+diff --git a/src/admin/directorio.ts b/src/admin/directorio.ts
+index 24aa218965dbebe0e77a8b961793abfcce28fcd3..94fa7eade6c3142589db6f2bdd923e6489709ada 100644
+--- a/src/admin/directorio.ts
++++ b/src/admin/directorio.ts
+@@ -3,7 +3,7 @@ import { clave } from '../lib/llaves-publicas';
+ import type { Cliente } from './cliente';
+ import type { Actual, Clase, Contacto, Fila, Perfil } from './tipos';
+ import { urlPerfil } from '../lib/directorio';
+-import { ErrorEditorial } from './coberturas';
++import { comprobarQA, ErrorEditorial, mensajeError } from './errores';
+
+ export interface Directorio {
+   listar(clase: Clase): Promise<Fila[]>;
+@@ -16,8 +16,9 @@ export interface Directorio {
+ export function conectarDirectorio(db: Cliente): Directorio {
+   const originales = new WeakMap<Fila, string>();
+   async function enviar(ficha: Perfil | null, previo?: Fila) {
++    comprobarQA();
+     const conservar = Boolean(previo && ficha?.foto1 && originales.get(previo) === ficha.foto1);
+-    const { error, response } = await db.functions.invoke('medios', {
++    const { data, error, response } = await db.functions.invoke('medios', {
+       body: {
+         tabla: 'directorio',
+         accion: ficha ? 'guardar' : 'eliminar',
+@@ -27,16 +28,16 @@ export function conectarDirectorio(db: Cliente): Directorio {
+         ficha: conservar ? { ...ficha, foto1: null } : ficha,
+       },
+     });
+-    if (!error) return;
++    if (
++      !error &&
++      typeof data?.registro?.id === 'string' &&
++      (!previo || data.registro.id === previo.id)
++    )
++      return;
+     const status = response?.status;
+-    if (status === 401 || status === 403) window.dispatchEvent(new Event('zh-caducada'));
+-    if (status === 422 || status === 413)
+-      throw new ErrorEditorial('La imagen no es válida. Prueba otra foto JPG, PNG o WebP.');
+-    if (status === 409 || status === 400)
+-      throw new ErrorEditorial(
+-        'Revisa el nombre, el horario y si alguien ya cambió esta ficha. Vuelve a abrir la lista.',
+-      );
+-    throw error;
++    if (status === 401) window.dispatchEvent(new Event('zh-caducada'));
++    const cuerpo = await response?.json().catch(() => null);
++    throw new ErrorEditorial(mensajeError(cuerpo ?? error, status ?? (error ? 0 : 200)));
+   }
+   return {
+     async listar(clase) {
+@@ -52,7 +53,11 @@ export function conectarDirectorio(db: Cliente): Directorio {
+       if (!r.foto1) return null;
+       const session = (await db.auth.getSession()).data.session;
+       if (!session) throw Error();
+-      const foto = await fotoEditor(urlPerfil(r.id, r.version), 'Bearer ' + session.access_token, clave);
++      const foto = await fotoEditor(
++        urlPerfil(r.id, r.version),
++        'Bearer ' + session.access_token,
++        clave,
++      );
+       originales.set(r, foto);
+       return foto;
+     },
+@@ -64,13 +69,15 @@ export function conectarDirectorio(db: Cliente): Directorio {
+       return data;
+     },
+     async cambiar(c, version) {
+-      const { error } = await db
++      comprobarQA();
++      const { data, error } = await db
+         .from('contacto')
+         .update(c)
+         .eq('version', version)
+         .select('version')
+         .single();
+       if (error) throw error;
++      if (data?.version !== version + 1) throw Error();
+     },
+   };
+ }
 diff --git a/src/admin/dom.ts b/src/admin/dom.ts
 index cfc6baba4ca970095a94bf5e212aaf34e44ff23f..8d3a55cd18f1d1c89c8931418d76ccc9411c1143 100644
 --- a/src/admin/dom.ts
@@ -208,16 +480,42 @@ index cfc6baba4ca970095a94bf5e212aaf34e44ff23f..8d3a55cd18f1d1c89c8931418d76ccc9
    return { c, input };
  }
 diff --git a/src/admin/editor.ts b/src/admin/editor.ts
-index 968ffae90d5a3c32a9bdf7e199310a8c07e8b281..47c8e78e53065e80d6663309911e8ba123d692b4 100644
+index 968ffae90d5a3c32a9bdf7e199310a8c07e8b281..434131df34eb2f57006a0a952ce6c48aefaa2f6e 100644
 --- a/src/admin/editor.ts
 +++ b/src/admin/editor.ts
-@@ -1,3 +1,5 @@
-+import { validarFormulario, errorQA } from './validar';
+@@ -1,6 +1,9 @@
++import { mensajeError } from './errores';
++import { normalizarCampo, prepararCampos, validarFormulario, errorQA } from './validar';
 +import { conCarga } from '../lib/carga';
  import { ArrowLeft, Check, Eye, ImagePlus, Link, Save, Trash2, X } from 'lucide';
  import { aviso, boton, campo, el } from './dom';
- import { ErrorEditorial, fechaTexto, imagen, videoId, videoUrl, type Archivo } from './coberturas';
-@@ -140,7 +142,7 @@ export function editor(
+-import { ErrorEditorial, fechaTexto, imagen, videoId, videoUrl, type Archivo } from './coberturas';
++import { fechaTexto, imagen, videoId, videoUrl, type Archivo } from './coberturas';
+ import { optimizar } from './fotos';
+ import type { Ficha, Registro } from './tipos';
+
+@@ -83,7 +86,10 @@ export function editor(
+     el(
+       'p',
+       'muted',
+-      'Hasta dos fotos JPG, PNG o WebP de 12 MB cada una. Se optimizan antes de guardar.',
++      (import.meta.env.PUBLIC_QA_F6 === '1'
++        ? 'Dos fotos obligatorias para QA. '
++        : 'Fotos opcionales, máximo dos. ') +
++        'JPG, PNG o WebP de hasta 12 MB y 32 megapíxeles por foto.',
+     ),
+     slots,
+     archivo,
+@@ -104,7 +110,7 @@ export function editor(
+           'Quitar ' + (i + 1),
+           () => {
+             fotos.splice(i, 1);
+-            form.dataset.cambios = 'si';
++            form.dispatchEvent(new Event('fotos'));
+             verFotos();
+             avisos.textContent = '';
+           },
+@@ -140,7 +146,7 @@ export function editor(
            return;
          bloquear(true);
          try {
@@ -226,7 +524,27 @@ index 968ffae90d5a3c32a9bdf7e199310a8c07e8b281..47c8e78e53065e80d6663309911e8ba1
            volver('Cobertura eliminada.');
          } catch (e) {
            fallo(e);
-@@ -178,7 +180,7 @@ export function editor(
+@@ -159,15 +165,15 @@ export function editor(
+   }
+   function fallo(e: unknown) {
+     bloquear(false);
+-    error.textContent =
+-      e instanceof ErrorEditorial
+-        ? e.message
+-        : 'No se completó la operación. Revisa la conexión, el espacio y si alguien editó esta ficha. Recarga antes de volver a intentarlo.';
++    error.textContent = mensajeError(e);
+   }
+   archivo.onchange = async () => {
+     const files = Array.from(archivo.files ?? []);
+     archivo.value = '';
++    agregar.removeAttribute('aria-invalid');
++    if (!files.length) return;
+     if (files.length + fotos.length > 2) {
++      agregar.setAttribute('aria-invalid', 'true');
+       avisos.textContent = 'Solo se admiten dos fotografías.';
+       return;
+     }
+@@ -178,12 +184,14 @@ export function editor(
        for (const f of files) {
          avisos.textContent =
            'Optimizando foto ' + (nuevas.length + 1) + ' de ' + files.length + '…';
@@ -234,8 +552,15 @@ index 968ffae90d5a3c32a9bdf7e199310a8c07e8b281..47c8e78e53065e80d6663309911e8ba1
 +        nuevas.push(await conCarga(optimizar(f)));
        }
        fotos.push(...nuevas);
++      form.dispatchEvent(new Event('fotos'));
        verFotos();
-@@ -191,16 +193,14 @@ export function editor(
+       avisos.textContent = 'Fotos listas para guardar.';
+     } catch (e) {
++      agregar.setAttribute('aria-invalid', 'true');
+       avisos.textContent = e instanceof Error ? e.message : 'No se pudo procesar el archivo.';
+     } finally {
+       bloquear(false);
+@@ -191,19 +199,17 @@ export function editor(
    };
    async function procesar(modo: 'vista' | 'borrador' | 'publicar') {
      const id = videoId(video.input.value);
@@ -258,21 +583,115 @@ index 968ffae90d5a3c32a9bdf7e199310a8c07e8b281..47c8e78e53065e80d6663309911e8ba1
 +      }
 +    }
      const ficha: Ficha = {
-       titulo: titulo.input.value.trim(),
-       lugar: lugar.input.value.trim(),
-@@ -220,10 +220,10 @@ export function editor(
+-      titulo: titulo.input.value.trim(),
+-      lugar: lugar.input.value.trim(),
++      titulo: normalizarCampo('titulo', titulo.input.value),
++      lugar: normalizarCampo('lugar', lugar.input.value),
+       fecha: fecha.input.value,
+       descripcion: area.value.trim(),
+       video: id,
+@@ -220,20 +226,24 @@ export function editor(
      bloquear(true);
      error.textContent = 'Guardando…';
      try {
 -      await db.guardar(ficha, registro, (pct) => {
-+      await conCarga(db.guardar(ficha, registro, (pct) => {
-         error.textContent =
-           pct < 100 ? 'Enviando cobertura · ' + pct + ' %' : 'Verificando fotos y guardando…';
+-        error.textContent =
+-          pct < 100 ? 'Enviando cobertura · ' + pct + ' %' : 'Verificando fotos y guardando…';
 -      });
-+      }));
++      await conCarga(
++        db.guardar(ficha, registro, (pct) => {
++          error.textContent =
++            pct < 100 ? 'Enviando cobertura · ' + pct + ' %' : 'Verificando fotos y guardando…';
++        }),
++      );
        volver(ficha.publicado ? 'Cobertura publicada.' : 'Borrador guardado.');
      } catch (e) {
        fallo(e);
+     }
+   }
+-  form.oninput = () => {
+-    form.dataset.cambios = 'si';
+-  };
+-  form.onsubmit = (e) => e.preventDefault();
+   form.append(datos, galeria, acciones, error);
++  const iniciales = fotos.slice();
++  prepararCampos(form, () =>
++    fotos.length === iniciales.length && fotos.every((f, i) => iniciales[i] === f)
++      ? ''
++      : 'modificadas',
++  );
+   zona.replaceChildren(
+     atras,
+     el('h1', '', registro ? 'Editar cobertura' : 'Nueva cobertura'),
+diff --git a/src/admin/errores.ts b/src/admin/errores.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..1f55f2ab47b06e8ae2d146d7660671236a7fe488
+--- /dev/null
++++ b/src/admin/errores.ts
+@@ -0,0 +1,63 @@
++export class ErrorEditorial extends Error {}
++
++export function comprobarQA() {
++  if (import.meta.env.PUBLIC_QA_F6 === '1')
++    throw new ErrorEditorial('Esta operación está restringida durante las pruebas.');
++}
++
++export function mensajeRechazo(motivo: unknown) {
++  switch (motivo) {
++    case 'cupo':
++      return 'Se alcanzó el límite de registros de esta sección.';
++    case 'ventana':
++      return 'La ventana de pruebas está cerrada. Cierra sesión.';
++    case 'proteccion':
++      return 'La protección de pruebas bloqueó el registro. No repitas el envío.';
++    case 'restriccion':
++      return 'El registro incumple una regla de la base de datos. Anota la hora y solicita revisión.';
++    case 'insercion':
++      return 'La base de datos rechazó la cobertura. Anota la hora y solicita revisión.';
++    case 'almacenamiento':
++      return 'No se pudo completar la operación en el almacenamiento de imágenes.';
++    case 'duplicado':
++      return 'Ya existe un registro igual en esta sección.';
++    case 'cruce':
++      return 'El horario coincide con otro programa publicado.';
++    default:
++      return 'Se rechazó la solicitud. Revisa la lista y anota la hora antes de volver a guardar.';
++  }
++}
++
++// Solo textos locales. Nunca presentar detalles, filas o mensajes sin filtrar.
++export function mensajeError(error: unknown, estado?: number) {
++  if (error instanceof ErrorEditorial) return error.message;
++  const e = error as { code?: string; message?: string; motivo?: unknown; status?: number } | null;
++  const status = estado ?? e?.status;
++  const codigo = e?.code;
++  if (status === 401 || codigo === 'PGRST301' || codigo === 'PGRST303')
++    return 'Tu sesión ha caducado. Inicia sesión nuevamente.';
++  if (status === 403 || codigo === '42501')
++    return 'No tienes permiso para realizar esta operación.';
++  if (codigo === 'P0001' && typeof e?.message === 'string') {
++    if (e.message.startsWith('QA:')) return 'Esta operación está restringida durante las pruebas.';
++    if (e.message === 'Sin espacio') return mensajeRechazo('cupo');
++  }
++  if (codigo === '23505') return mensajeRechazo('duplicado');
++  if (codigo === '23514' || codigo === '23502') return mensajeRechazo('restriccion');
++  if (
++    status === 0 ||
++    error instanceof TypeError ||
++    (codigo === '' && /fetch|network|timeout|abort/i.test(e?.message ?? ''))
++  )
++    return 'Conexión interrumpida. Comprueba la lista antes de repetir el envío.';
++  if (status === 429) return 'Hay demasiadas solicitudes. Inténtalo en unos minutos.';
++  if (status && status >= 500)
++    return 'El servidor no confirmó el cambio. Comprueba la lista antes de repetirlo.';
++  if (e?.motivo) return mensajeRechazo(e.motivo);
++  if (codigo === 'PGRST116' || status === 409 || status === 404)
++    return 'La ficha cambió o ya no está disponible. Vuelve a abrir la lista.';
++  if (status === 422) return 'No se pudo validar la imagen. Selecciona otra foto.';
++  if (status === 413) return 'Las imágenes superan el tamaño permitido.';
++  if (status === 400) return mensajeRechazo(null);
++  return 'No se pudo confirmar el cambio. Anota la hora y solicita revisión.';
++}
 diff --git a/src/admin/panel.ts b/src/admin/panel.ts
 index 566758443182f9e69c1727b03ac1e9964d036c9f..b539cce62bcf2c9f3c3ea1798a6d7895e1a7ae61 100644
 --- a/src/admin/panel.ts
@@ -301,33 +720,91 @@ index 566758443182f9e69c1727b03ac1e9964d036c9f..b539cce62bcf2c9f3c3ea1798a6d7895
        estado.textContent = mensaje;
        if (i === 0) {
 diff --git a/src/admin/perfiles.ts b/src/admin/perfiles.ts
-index 1ca3c8bd90ea2e63a36670d635f037d6c0330861..318e1a3fb22012493e23549af7b6fb36000964ee 100644
+index 1ca3c8bd90ea2e63a36670d635f037d6c0330861..636df65d6299b009176154ccd41a52fb678251b3 100644
 --- a/src/admin/perfiles.ts
 +++ b/src/admin/perfiles.ts
-@@ -1,3 +1,5 @@
-+import { validarFormulario } from './validar';
+@@ -1,10 +1,13 @@
++import { mensajeError } from './errores';
++import { marcar, normalizarCampo, prepararCampos, validarFormulario } from './validar';
 +import { conCarga } from '../lib/carga';
  import { Plus, Pencil, ArrowLeft, Trash2, ImagePlus } from 'lucide';
  import { campo, el, boton, aviso } from './dom';
- import { ErrorEditorial, imagen } from './coberturas';
-@@ -63,6 +65,7 @@ function cambiarContacto(
+-import { ErrorEditorial, imagen } from './coberturas';
++import { imagen } from './coberturas';
+ import { optimizar } from './fotos';
+ import type { Directorio } from './directorio';
+ import type { Actual, Clase, Contacto, Fila, Perfil } from './tipos';
+-import { reglas, normalizar, sitio, cruza } from '../lib/directorio';
++import { normalizar, cruza } from '../lib/directorio';
+ import { dias } from '../lib/horario';
+
+ const nombres = {
+@@ -17,8 +20,6 @@ export function horario(p: Perfil) {
+   return p.dias.map((d) => dias[d].slice(0, 3)).join(' / ') + ' · ' + p.inicio + ' – ' + p.fin;
+ }
+ function preparar(form: HTMLFormElement) {
+-  form.oninput = () => (form.dataset.cambios = 'si');
+-  form.onsubmit = (e) => e.preventDefault();
+   return (busy: boolean) => {
+     form.setAttribute('aria-busy', String(busy));
+     for (const c of form.querySelectorAll<HTMLInputElement>('button,input,textarea'))
+@@ -58,47 +59,30 @@ function cambiarContacto(
+     input.required = !opcional;
+     if (tel) input.placeholder = '+52 000 000 0000';
+     form.append(c);
+-    return { k, input, tel, opcional };
++    return { k, input };
+   });
    const enviar = el('button', 'primario', 'Guardar contacto');
    form.onsubmit = async (e) => {
      e.preventDefault();
 +    if (!validarFormulario(form)) return;
      if (enviar.disabled) return;
      const cambios = {} as Contacto;
-     for (const { k, input, tel, opcional } of campos) {
-@@ -90,7 +93,7 @@ function cambiarContacto(
+-    for (const { k, input, tel, opcional } of campos) {
+-      const v = tel
+-        ? input.value
+-            .trim()
+-            .replace(/^\+/, '')
+-            .replace(/[ ()-]/g, '')
+-        : input.value.trim();
+-      if (!(opcional && !v) && !reglas[k].test(v)) {
+-        estado.textContent =
+-          labels[k] +
+-          ' · ' +
+-          (tel
+-            ? 'Incluye el código de país y de 8 a 15 dígitos.'
+-            : k === 'correo'
+-              ? 'Revisa la dirección de correo.'
+-              : 'Usa la dirección HTTPS del perfil oficial sin parámetros de seguimiento.');
+-        input.focus();
+-        return;
+-      }
+-      Object.assign(cambios, { [k]: v || null });
++    for (const { k, input } of campos) {
++      Object.assign(cambios, { [k]: normalizarCampo(k, input.value) || null });
+     }
+     if (!confirm('¿Actualizar los datos públicos de contacto y redes?')) return;
      busy(true);
      estado.textContent = 'Guardando…';
      try {
 -      await db.cambiar(cambios, actual.version);
 +      await conCarga(db.cambiar(cambios, actual.version));
        volver('Contacto actualizado.');
-     } catch {
+-    } catch {
++    } catch (error) {
        busy(false);
-@@ -129,12 +132,12 @@ export async function gestionarPerfiles(
+-      estado.textContent =
+-        'Revisa la conexión. Si alguien editó los datos, vuelve a abrir Contacto y redes.';
++      estado.textContent = mensajeError(error);
+     }
+   };
+   form.append(enviar, estado);
++  prepararCampos(form, () => '');
+   zona.replaceChildren(
+     el('h1', '', 'Contacto y redes'),
+     el(
+@@ -129,12 +113,12 @@ export async function gestionarPerfiles(
    zona.append(cont);
    try {
      if (clase === 'contacto') {
@@ -342,25 +819,105 @@ index 1ca3c8bd90ea2e63a36670d635f037d6c0330861..318e1a3fb22012493e23549af7b6fb36
      if (!cont.isConnected) return;
      zona.prepend(el('h1', '', titulo));
      estado.textContent = msg;
-@@ -250,7 +253,7 @@ export async function gestionarPerfiles(
+@@ -170,6 +154,13 @@ export async function gestionarPerfiles(
+         rows: 4,
+         value: r?.descripcion ?? '',
+       });
++      nombre.input.dataset.falta =
++        'Introduce un nombre para el ' +
++        { persona: 'integrante', programa: 'programa', patrocinador: 'patrocinador' }[
++          clase as Clase
++        ] +
++        '.';
++      if (clase === 'persona') area.dataset.falta = 'Introduce la biografía del integrante.';
+       desc.append(area);
+       form.append(nombre.c, desc);
+       const inicio = campo('Inicio', 'time', 'inicio', r?.inicio ?? ''),
+@@ -219,7 +210,7 @@ export async function gestionarPerfiles(
+         'Quitar imagen',
+         () => {
+           foto = null;
+-          form.dataset.cambios = 'si';
++          form.dispatchEvent(new Event('fotos'));
+           pintar();
+         },
+         undefined,
+@@ -248,12 +239,14 @@ export async function gestionarPerfiles(
+         entrada.value = '';
+         if (!f) return;
          busy(true);
++        subir.removeAttribute('aria-invalid');
          archivo.textContent = 'Optimizando…';
          try {
 -          foto = await optimizar(f);
+-          form.dataset.cambios = 'si';
 +          foto = await conCarga(optimizar(f));
-           form.dataset.cambios = 'si';
++          form.dispatchEvent(new Event('fotos'));
            pintar();
          } catch (e) {
-@@ -280,7 +283,7 @@ export async function gestionarPerfiles(
++          subir.setAttribute('aria-invalid', 'true');
+           archivo.textContent = e instanceof Error ? e.message : 'No se pudo leer la foto.';
+         } finally {
+           busy(false);
+@@ -263,12 +256,12 @@ export async function gestionarPerfiles(
+         const publicado = accion === 'publicar';
+         const f: Perfil = {
+           clase: clase as Clase,
+-          nombre: nombre.input.value.trim(),
++          nombre: normalizarCampo('nombre', nombre.input.value),
+           descripcion: area.value.trim(),
+           dias: checks.filter((c) => c.checked).map((c) => Number(c.value)),
+           inicio: inicio.input.value || null,
+           fin: fin.input.value || null,
+-          enlace: link.input.value.trim() || null,
++          enlace: normalizarCampo('enlace', link.input.value) || null,
+           foto1: foto,
+           publicado,
+         };
+@@ -280,34 +273,18 @@ export async function gestionarPerfiles(
            )
              return;
          } else {
 -          if (!form.reportValidity()) return;
+-          if (!f.nombre || !f.descripcion || /[<>]/.test(f.nombre + f.descripcion)) {
+-            av.textContent = 'Escribe el nombre y el texto sin etiquetas HTML.';
+-            return;
+-          }
+-          if (otros.some((p) => normalizar(p.nombre) === normalizar(f.nombre))) {
+-            av.textContent = 'Ya existe una ficha con este nombre.';
+-            return;
+-          }
+-          if (f.enlace && !sitio.test(f.enlace)) {
+-            av.textContent = 'Escribe un enlace HTTPS con un dominio válido en minúsculas.';
+-            return;
+-          }
 +          if (!validarFormulario(form)) return;
-           if (!f.nombre || !f.descripcion || /[<>]/.test(f.nombre + f.descripcion)) {
-             av.textContent = 'Escribe el nombre y el texto sin etiquetas HTML.';
-             return;
-@@ -317,8 +320,8 @@ export async function gestionarPerfiles(
++          if (otros.some((p) => normalizar(p.nombre) === normalizar(f.nombre)))
++            return marcar(nombre.input, 'Ya existe una ficha con este nombre.');
+           if (clase === 'programa') {
+-            if (!f.dias.length) {
+-              av.textContent = 'Selecciona al menos un día.';
+-              return;
+-            }
+-            if (f.inicio === f.fin) {
+-              av.textContent = 'Elige horas distintas para el inicio y el fin.';
+-              return;
+-            }
+             const conflicto = otros.find((p) => p.publicado && cruza(p, f));
+             if (publicado && conflicto) {
+-              av.textContent =
++              marcar(
++                inicio.input,
+                 'Este horario coincide con «' +
+-                conflicto.nombre +
+-                '». Cambia el horario o guarda un borrador.';
++                  conflicto.nombre +
++                  '». Cambia el horario o guarda un borrador.',
++              );
+               return;
+             }
+           }
+@@ -317,8 +294,8 @@ export async function gestionarPerfiles(
          busy(true);
          av.textContent = 'Guardando…';
          try {
@@ -371,7 +928,19 @@ index 1ca3c8bd90ea2e63a36670d635f037d6c0330861..318e1a3fb22012493e23549af7b6fb36
            volver(
              accion === 'borrar'
                ? 'Ficha eliminada.'
-@@ -356,7 +359,7 @@ export async function gestionarPerfiles(
+@@ -328,10 +305,7 @@ export async function gestionarPerfiles(
+           );
+         } catch (e) {
+           busy(false);
+-          av.textContent =
+-            e instanceof ErrorEditorial
+-              ? e.message
+-              : 'No pudimos confirmar el cambio. Comprueba la conexión y vuelve a abrir la lista.';
++          av.textContent = mensajeError(e);
+         }
+       }
+       const acciones = el('div', 'acciones');
+@@ -356,7 +330,7 @@ export async function gestionarPerfiles(
          busy(true);
          archivo.textContent = 'Abriendo imagen…';
          try {
@@ -380,25 +949,37 @@ index 1ca3c8bd90ea2e63a36670d635f037d6c0330861..318e1a3fb22012493e23549af7b6fb36
            busy(false);
          } catch {
            busy(false);
+@@ -370,6 +344,8 @@ export async function gestionarPerfiles(
+         }
+       }
+       pintar();
++      const original = foto;
++      prepararCampos(form, () => (foto === original ? '' : 'modificada'));
+     }
+   } catch {
+     estado.textContent = 'No se pudo abrir la sección. ';
 diff --git a/src/admin/seguridad.ts b/src/admin/seguridad.ts
-index 85c381984d2248a78e7fe23bc31ab35ab34eb9b7..63c5ad10c8de8bf72e337a78d43122029155292e 100644
+index 85c381984d2248a78e7fe23bc31ab35ab34eb9b7..d510042fab1000db5e83698c8f7f6eb0c3d15ed4 100644
 --- a/src/admin/seguridad.ts
 +++ b/src/admin/seguridad.ts
 @@ -1,3 +1,5 @@
-+import { validarFormulario } from './validar';
++import { prepararCampos, validarFormulario } from './validar';
 +import { conCarga } from '../lib/carga';
  import type { Cliente } from './cliente';
  import { el, boton, aviso, campo, marca } from './dom';
 
-@@ -19,6 +21,7 @@ function codigo(
+@@ -17,8 +19,10 @@ function codigo(
+     estado = aviso();
+   const volver = boton('Cancelar', cancelar, undefined, 'texto');
    form.append(c, enviar, volver, estado);
++  prepararCampos(form);
    form.onsubmit = async (e) => {
      e.preventDefault();
 +    if (!validarFormulario(form)) return;
      if (enviar.disabled) return;
      enviar.disabled = volver.disabled = true;
      form.setAttribute('aria-busy', 'true');
-@@ -26,7 +29,7 @@ function codigo(
+@@ -26,7 +30,7 @@ function codigo(
      const pin = input.value;
      input.value = '';
      try {
@@ -407,7 +988,7 @@ index 85c381984d2248a78e7fe23bc31ab35ab34eb9b7..63c5ad10c8de8bf72e337a78d4312202
      } catch {
        estado.textContent =
          'No pudimos verificar el acceso. Revisa la conexión y prueba el siguiente código de la aplicación.';
-@@ -235,11 +238,11 @@ export async function seguridad(
+@@ -235,11 +239,11 @@ export async function seguridad(
      async () => {
        activar.disabled = true;
        msg.textContent = 'Preparando el código…';
@@ -423,17 +1004,20 @@ index 85c381984d2248a78e7fe23bc31ab35ab34eb9b7..63c5ad10c8de8bf72e337a78d4312202
          msg.textContent =
 diff --git a/src/admin/validar.ts b/src/admin/validar.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..fef47c7af2d51b795ee1622c2f3f5c2e8a2752aa
+index 0000000000000000000000000000000000000000..683dd4a2052013ad51a03452b158dae7e0f6cc22
 --- /dev/null
 +++ b/src/admin/validar.ts
-@@ -0,0 +1,58 @@
+@@ -0,0 +1,239 @@
++import { canales, reglas, sitio } from '../lib/directorio';
++import { horaLocal, zonaHoraria } from '../lib/horario';
++import type { Contacto } from './tipos';
 +import { videoId } from './coberturas';
 +
 +export function errorCampo(nombre: string, valor: string, max: number, tipo: string) {
 +  if (nombre === 'password' || tipo === 'password') return '';
 +  const v = valor.trim();
 +  if (!v) return 'Completa este campo.';
-+  if (max > 0 && valor.length > max) return 'Usa como máximo ' + max + ' caracteres.';
++  if (max > 0 && Array.from(valor).length > max) return 'Usa como máximo ' + max + ' caracteres.';
 +  if (
 +    /[<>]|[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/.test(valor) ||
 +    (tipo !== 'textarea' && /[\r\n\t]/.test(valor))
@@ -446,6 +1030,7 @@ index 0000000000000000000000000000000000000000..fef47c7af2d51b795ee1622c2f3f5c2e
 +  if (nombre === 'video' && !videoId(valor)) return 'Usa un enlace HTTPS a un video de YouTube.';
 +  if (tipo === 'time' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(valor))
 +    return 'Usa horas y minutos, sin segundos.';
++  if (tipo === 'date' && v.length !== 10) return 'Usa una fecha válida.';
 +  if (tipo === 'datetime-local' || tipo === 'date') {
 +    const fecha = v.slice(0, 10);
 +    const instante = Date.parse(fecha + 'T00:00:00Z');
@@ -464,18 +1049,195 @@ index 0000000000000000000000000000000000000000..fef47c7af2d51b795ee1622c2f3f5c2e
 +  return '';
 +}
 +
-+export function validarFormulario(form: HTMLFormElement) {
-+  for (const campo of form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
-+    'input,textarea',
-+  )) {
-+    if (campo.disabled || ['checkbox', 'file', 'hidden'].includes(campo.type)) continue;
-+    campo.setCustomValidity(
-+      !campo.required && !campo.value
-+        ? ''
-+        : errorCampo(campo.name, campo.value, campo.maxLength, campo.type),
-+    );
++type Control = HTMLInputElement | HTMLTextAreaElement;
++const campos = (form: HTMLFormElement) =>
++  Array.from(form.querySelectorAll<Control>('input:not([type=file],[type=hidden]),textarea'));
++const avisos = new WeakMap<Control, HTMLElement>();
++const obligatorios: Record<string, string> = {
++  titulo: 'Introduce un título.',
++  lugar: 'Indica la ubicación.',
++  fecha: 'Selecciona la fecha.',
++  video: 'Introduce un enlace válido de YouTube.',
++  nombre: 'Introduce un nombre.',
++  descripcion: 'Completa la descripción.',
++  email: 'Introduce tu correo electrónico.',
++  password: 'Introduce tu contraseña.',
++  codigo: 'Introduce el código del autenticador.',
++  inicio: 'Indica la hora de inicio.',
++  fin: 'Indica la hora de fin.',
++  telefono: 'Introduce el teléfono.',
++  whatsapp: 'Introduce el número de WhatsApp.',
++  youtube: 'Introduce la dirección del canal.',
++  correo: 'Introduce el correo público.',
++};
++export function normalizarCampo(nombre: string, raw: string) {
++  if (nombre === 'password') return raw;
++  const valor = raw.trim();
++  if (['titulo', 'nombre', 'lugar'].includes(nombre)) return valor.replace(/ +/g, ' ');
++  if (['telefono', 'whatsapp'].includes(nombre))
++    return valor.replace(/^\+/, '').replace(/[ ()-]/g, '');
++  if (nombre === 'enlace' || canales.some((c) => c === nombre)) {
++    if (!/^https:\/\//i.test(valor) || /[\s\\<>]/.test(valor)) return valor;
++    try {
++      const u = new URL(valor);
++      if (u.username || u.password || u.port) return valor;
++      if (nombre !== 'enlace') {
++        u.hash = '';
++        for (const k of [...u.searchParams.keys()])
++          if (/^(utm_.*|si|igsh|fbclid|feature)$/i.test(k)) u.searchParams.delete(k);
++      }
++      return u.href;
++    } catch {
++      return valor;
++    }
 +  }
-+  return form.reportValidity();
++  return valor;
++}
++
++export function eventoVencido(inicio: string, ahora = new Date()) {
++  const { fecha, minutos } = horaLocal(ahora);
++  const year = new Intl.DateTimeFormat('en-US', { timeZone: zonaHoraria, year: 'numeric' }).format(
++    ahora,
++  );
++  const dia = year + '-' + fecha;
++  return (
++    inicio.slice(0, 10) < dia ||
++    (inicio.startsWith(dia) &&
++      Number(inicio.slice(11, 13)) * 60 + Number(inicio.slice(14, 16)) < minutos)
++  );
++}
++
++function revisar(c: Control) {
++  if (c.disabled) return '';
++  if (c.type === 'checkbox')
++    return c.form?.querySelector('[name=dias]:checked')
++      ? ''
++      : 'Selecciona al menos un día de emisión.';
++  const v = normalizarCampo(c.name, c.value);
++  if (c.validity.badInput) return 'Completa la fecha o la hora en el formato indicado.';
++  if (!v)
++    return c.required ? c.dataset.falta || obligatorios[c.name] || 'Completa este campo.' : '';
++  if (c.name === 'password')
++    return c.minLength > 0 && (!v.trim() || Array.from(v).length < c.minLength)
++      ? 'Elige una contraseña de al menos 12 caracteres que no sean solo espacios.'
++      : '';
++  const error = errorCampo(c.name, v, Number(c.dataset.limite ?? c.maxLength), c.type);
++  if (error) return error;
++  if (c.name === 'enlace' && !sitio.test(v))
++    return 'Escribe un sitio HTTPS con dominio válido, sin usuario ni contraseña.';
++  if (Object.hasOwn(reglas, c.name) && !reglas[c.name as keyof Contacto].test(v))
++    return c.type === 'tel'
++      ? 'Incluye el código de país y de 8 a 15 dígitos.'
++      : c.type === 'email'
++        ? 'Revisa la dirección de correo.'
++        : 'Usa la dirección HTTPS del perfil oficial de ' + c.name + '.';
++  if (c.name === 'fin' && v === c.form?.querySelector<HTMLInputElement>('[name=inicio]')?.value)
++    return 'Elige horas distintas para el inicio y el fin.';
++  if (c.validity.typeMismatch || c.validity.patternMismatch)
++    return 'Revisa el formato de este campo.';
++  return '';
++}
++
++export function marcar(c: Control, mensaje: string, enfocar = true) {
++  const nodo = avisos.get(c);
++  if (nodo) nodo.textContent = mensaje;
++  c.setCustomValidity(mensaje);
++  if (mensaje) c.setAttribute('aria-invalid', 'true');
++  else c.removeAttribute('aria-invalid');
++  if (mensaje && enfocar) c.focus();
++}
++
++let secuencia = 0;
++export function prepararCampos(form: HTMLFormElement, fotos?: () => string) {
++  form.noValidate = true;
++  const controles = campos(form);
++  const primero = controles.find((c) => c.type === 'checkbox');
++  const firma = () =>
++    JSON.stringify([
++      fotos?.(),
++      ...controles.map((c) =>
++        c instanceof HTMLInputElement && c.type === 'checkbox' ? c.checked : c.value,
++      ),
++    ]);
++  if (fotos) {
++    const original = firma();
++    const cambio = () => {
++      if (firma() === original) delete form.dataset.cambios;
++      else form.dataset.cambios = 'si';
++    };
++    form.addEventListener('input', cambio);
++    form.addEventListener('fotos', cambio);
++    form.onsubmit ??= (e) => e.preventDefault();
++  }
++  for (const c of controles) {
++    const grupo = c.type === 'checkbox';
++    const destino = grupo ? primero! : c;
++    if (destino === c) {
++      const label = grupo
++        ? c.closest('fieldset')?.querySelector('legend')
++        : (c.closest('label') ?? c.closest('.clave')?.parentElement?.querySelector('label'));
++      const contenedor = grupo
++        ? c.closest('fieldset')
++        : (c.closest('.clave')?.parentElement ?? label);
++      if (!contenedor || !label) continue;
++      if (grupo || c.required) {
++        const marca = document.createElement('span');
++        marca.className = 'obligatorio';
++        marca.textContent = ' *';
++        marca.setAttribute('aria-hidden', 'true');
++        const texto = document.createElement('span');
++        texto.className = 'etiqueta-campo';
++        texto.append(label.firstChild!, marca);
++        label.prepend(texto);
++      }
++      const msg = document.createElement('small');
++      msg.className = 'error-campo';
++      msg.id = 'campo-error-' + ++secuencia;
++      msg.setAttribute('aria-live', 'polite');
++      if (!grupo && label.firstChild instanceof HTMLElement) {
++        label.firstChild.id = msg.id + '-nombre';
++        c.setAttribute('aria-labelledby', label.firstChild.id);
++      }
++      avisos.set(c, msg);
++      c.setAttribute('aria-describedby', msg.id);
++      contenedor.append(msg);
++      if (c.type === 'textarea' || ['nombre', 'titulo', 'lugar'].includes(c.name)) {
++        const contador = document.createElement('small');
++        contador.className = 'contador';
++        contador.setAttribute('aria-hidden', 'true');
++        const max = c.maxLength;
++        c.dataset.limite = String(max);
++        c.removeAttribute('maxlength');
++        const actualizar = () => (contador.textContent = Array.from(c.value).length + ' / ' + max);
++        c.addEventListener('input', actualizar);
++        actualizar();
++        contenedor.append(contador);
++      }
++    }
++    c.addEventListener('blur', (e) => {
++      if ((e as FocusEvent).relatedTarget instanceof HTMLButtonElement) return;
++      marcar(destino, revisar(destino), false);
++    });
++    c.addEventListener('input', () => {
++      if (destino.hasAttribute('aria-invalid')) marcar(destino, revisar(destino), false);
++      if (c.name === 'inicio') {
++        const fin = form.querySelector<HTMLInputElement>('[name=fin]');
++        if (fin?.hasAttribute('aria-invalid')) marcar(fin, revisar(fin), false);
++      }
++    });
++  }
++}
++export function validarFormulario(form: HTMLFormElement) {
++  if (form.getAttribute('aria-busy') === 'true') return false;
++  let primero: Control | undefined;
++  for (const c of campos(form)) {
++    if (c.disabled || !avisos.has(c)) continue;
++    const error = revisar(c);
++    marcar(c, error, false);
++    if (error) primero ??= c;
++  }
++  primero?.focus();
++  return !primero;
 +}
 +
 +export function errorQA(titulo: string, publicado: boolean, fotos: number) {
@@ -650,3 +1412,24 @@ index fdeb4c7629ea02bbd14b30ad55f8c13c90de1c96..48644541068a57b566555b7d46020bcd
          .catch(()=>root.textContent='No pudimos iniciar el panel. Revisa el acceso al almacenamiento del navegador.');
      </script>
    </body>
+diff --git a/src/styles/panel.css b/src/styles/panel.css
+index 207e04bfbdcd2d57b93d3795c6356b12bd528086..f3404060ba0a1930d0f96a43f30ec7aefe06232c 100644
+--- a/src/styles/panel.css
++++ b/src/styles/panel.css
+@@ -800,3 +800,16 @@ input[type='date'] {
+ .campo{min-width:0;grid-template-columns:minmax(0,1fr);}
+ input[type=time],input[type=datetime-local]{appearance:none;}
+ .secreto { overflow-wrap:anywhere; user-select:all; }
++
++/* Validación editorial y de acceso */
++.campo { position: relative; }
++.obligatorio { color: var(--rojo); }
++.campo:has(.contador) .etiqueta-campo { padding-right: 5rem; }
++.contador { position:absolute; right:0; top:0; color:var(--gris); font-weight:450; font-variant-numeric:tabular-nums; }
++.error-campo { display:block; color:var(--rojo); font-size:.84rem; font-weight:550; overflow-wrap:anywhere; }
++.error-campo:empty { display:none; }
++.semana .error-campo { flex-basis:100%; }
++input[aria-invalid=true], textarea[aria-invalid=true], .semana:has([aria-invalid=true]), button[aria-invalid=true] {
++  border-color:var(--rojo);
++  box-shadow:0 0 0 1px var(--rojo);
++}

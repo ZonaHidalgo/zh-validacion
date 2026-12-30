@@ -54,7 +54,7 @@ jobs:
         working-directory: fuente
         run: |
           git apply --index ../panel-qa.patch
-          test "$(git write-tree)" = "14e9353dc38e2b19170fa0949b25443a72fbb872"
+          test "$(git write-tree)" = "2c7a035bb45d12b520ff96f47e139e5a083bccfb"
           npm run check:cadena
           npm ci --ignore-scripts --include=dev --include=optional --no-fund --no-audit
           cp ../panel.mjs ./panel.mjs
