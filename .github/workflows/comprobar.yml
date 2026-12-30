@@ -23,7 +23,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ZonaHidalgo/zona-hidalgo
-          ref: 70464b300531d4baec91439bc04287e1119f5449
+          ref: 9e7d20eecbbf668879963578d76c1036a350ac5b
           path: fuente
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
